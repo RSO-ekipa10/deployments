@@ -1,0 +1,53 @@
+# Renders everything as Argo CD will and holds it against the Kubernetes schemas. The ruleset of main requires the job
+# "check"; only the release App writes without it, and what it writes was checked in the repository of the service.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The versions of the shared pipeline; Dependabot does not see them.
+  HELM_VERSION: v4.3.1
+  ACTIONLINT_IMAGE: docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Workflows (actionlint with shellcheck)
+        run: docker run --rm -v "$PWD":/repo -w /repo "$ACTIONLINT_IMAGE" -color
+
+      - name: Scripts (shellcheck)
+        run: shellcheck scripts/*.sh
+
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Render every application
+        run: bash scripts/render.sh "$RUNNER_TEMP/rendered"
+
+      - name: Kubernetes schemas
+        # The kinds of Argo CD have no schema there and are only parsed.
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/rendered":/rendered:ro "$KUBECONFORM_IMAGE" \
+            -strict -summary -ignore-missing-schemas -skip CustomResourceDefinition /rendered
