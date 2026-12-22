@@ -1,0 +1,31 @@
+{{- range $name, $service := .Values.services }}
+{{- with include "apps.version" (dict "root" $ "name" $name) | fromYaml }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  # Removes the objects of the service together with this application.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ if $service.clusterWide }}platform{{ else }}services{{ end }}
+  source:
+    repoURL: {{ $.Values.repositories }}/{{ $name }}
+    targetRevision: {{ .revision | quote }}
+    path: helm
+    helm:
+      releaseName: {{ $name }}
+      valueFiles:
+        - values-prod.yaml
+      {{- with .parameters }}
+      parameters:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $service.namespace | default "prod" }}
+  {{- include "apps.syncPolicy" . | nindent 2 }}
+{{- end }}
+{{- end }}

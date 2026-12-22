@@ -1,0 +1,45 @@
+# What an application may install, whatever its chart says. A service gets nothing cluster-wide, so a chart cannot give
+# its Pods rights over the cluster, and no service can change Argo CD's own namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: services
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  description: The services of Chance and the web app
+  sourceRepos:
+    {{- range $name, $service := .Values.services }}
+    {{- if not $service.clusterWide }}
+    - {{ $.Values.repositories }}/{{ $name }}
+    {{- end }}
+    {{- end }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: prod
+    - server: https://kubernetes.default.svc
+      namespace: gateway
+  clusterResourceWhitelist: []
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  description: Monitoring, which reads the whole cluster
+  sourceRepos:
+    {{- range $name, $service := .Values.services }}
+    {{- if $service.clusterWide }}
+    - {{ $.Values.repositories }}/{{ $name }}
+    {{- end }}
+    {{- end }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: monitoring
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

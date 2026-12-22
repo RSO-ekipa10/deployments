@@ -1,0 +1,10 @@
+# Secrets and logins never belong here
+.env
+*.env
+*.key
+*.pem
+kubeconfig*
+
+.DS_Store
+.idea/
+.vscode/

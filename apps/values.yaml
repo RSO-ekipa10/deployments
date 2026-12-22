@@ -1,0 +1,22 @@
+# The chart of a service is the folder helm of <repositories>/<service>, at the commit in versions/<service>.yaml.
+repositories: https://github.com/RSO-ekipa10
+
+# A service runs once versions/<service>.yaml exists; its pipeline writes that file. Deleting the file removes the
+# service. Settings:
+#   namespace      default prod
+#   clusterWide    its chart has cluster roles
+services:
+  database: {}
+  broker: {}
+  identity: {}
+  observability: { namespace: monitoring, clusterWide: true }
+  tenants: {}
+  payment-provider: {}
+  payments: {}
+  audit: {}
+  markets: {}
+  trading: {}
+  market-data: {}
+  market-maker: {}
+  gateway: { namespace: gateway }
+  web: {}
