@@ -7,6 +7,7 @@ match it: a version that is written here runs a few minutes later, and a change 
 apps/              one Argo CD application per service (a small Helm chart)
   values.yaml      which services there are
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
+argocd/            Argo CD itself: installation, settings, the root application
 scripts/           what the workflows do; each runs from a laptop too
 .github/workflows/ check
 ```
@@ -17,8 +18,8 @@ There are no secrets here. The repository is public, like the charts it points t
 
 1. A merge in the repository of a service runs its tests and builds the image once.
 2. Its pipeline writes the commit and the image digest into `apps/versions/<service>.yaml` here ("Release tenants 1a2b3c4").
-3. Argo CD renders the chart of that commit with those values, applies it, waits until the new Pods are ready and runs the
-   smoke test of the chart. The old Pods serve until the new ones are ready.
+3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new Pods are ready and runs the
+   smoke test of the chart. The old Pods serve until the new ones are ready. One try ends after five minutes at the latest.
 
 To go back, revert the commit here in a pull request, or run the pipeline of the service with the older commit. A database
 migration is not undone by either, so migrations stay compatible with the version before them.
@@ -30,10 +31,23 @@ migration is not undone by either, so migrations stay compatible with the versio
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring is in a project of its own.
 
+## Looking at it
+
+```bash
+kubectl get applications -n argocd                    # version, synced, healthy
+kubectl port-forward service/argocd-server -n argocd 8443:443
+```
+
+Argo CD's page is then at <https://localhost:8443>, user `admin`; the password is in the Secret
+`argocd-initial-admin-secret`. It has no public address.
+
 ## Changing something
 
 A new service is its name in `apps/values.yaml`, `RELEASE_APP_KEY` visible to its repository and `release: true` in its
 pipeline. Deleting the version file of a service removes it.
+
+Argo CD has its version and sha256 in `argocd/install.sh` and its settings in `argocd/values.yaml`; `bash argocd/install.sh`
+applies both to the cluster of the current context.
 
 `check` renders every application as Argo CD will, with the charts at their pinned commits, and holds the result against
 the Kubernetes schemas. The same from a laptop: `bash scripts/render.sh /tmp/rendered`.
