@@ -7,17 +7,19 @@ set -euo pipefail
 job=postgres-backup-$1
 prod() { kubectl --namespace prod "$@"; }
 
-if [[ -z "$(prod get cronjob postgres-backup --ignore-not-found --output name)" ]]; then
+# On a line of its own: inside [[ ]] a request that fails would look like "no database".
+cronjob=$(prod get cronjob postgres-backup --ignore-not-found --output name)
+if [[ -z "$cronjob" ]]; then
   echo "no database yet, nothing to back up"
   exit 0
 fi
 prod create job "$job" --from=cronjob/postgres-backup
 # "wait" knows one condition at a time, and a job that has failed never completes.
 for _ in $(seq 60); do
-  state=$(prod get job "$job" --output jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')
+  state=$(prod get job "$job" --output jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}') || state=
   case $state in
     *Complete*)
-      prod logs "job/$job" --tail 5
+      prod logs "job/$job" --tail 5 || true
       exit 0
       ;;
     *Failed*) break ;;
