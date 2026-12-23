@@ -35,9 +35,9 @@ Run workflow*:
 
 | Action | What happens |
 |---|---|
-| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, waits until the smoke test of every application has passed |
+| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more and waits until all have passed |
 | `off` | waits for the end of an update of the cluster, makes one backup of all databases, then stops. The disks with the data stay |
-| `secrets` | sets the Secrets again after an organization secret has changed, and restarts only the services whose values did |
+| `secrets` | sets the Secrets again after an organization secret has changed, restarts only the services whose values did, and waits until they answer |
 | `status` | says whether it runs |
 
 Every night it goes off by itself: at 22:17 UTC, and twice more in case GitHub has skipped a run. With the repository
@@ -86,6 +86,10 @@ A mistake in Git must not cost data. `database`, `broker` and `observability` ha
 removing them, or their version file, removes the application and leaves everything it had made. The namespaces and the
 definitions of the Gateway API stay as well. A version file that cannot be read stops the whole chart instead of counting
 as "no version".
+
+What a newer chart of these no longer has stays in the cluster too. Argo CD then calls the application "OutOfSync" and
+tries again every few minutes, for ever; `await.sh` accepts that and names the objects. Delete them by hand once they are
+of no use.
 
 Any other service is removed by deleting its version file.
 

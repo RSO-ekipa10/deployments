@@ -153,8 +153,13 @@ jobs:
         env:
           PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
         run: |
-          bash scripts/await.sh 1500 --all
+          bash scripts/await.sh 1500 --start
           echo "On, and every service answers after $((SECONDS / 60)) more minutes: https://$PUBLIC_HOST" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The restarted services answer
+        # A wrong value shows only now: the Pod with the old one is gone, or the new one never gets ready.
+        if: env.ACTION == 'secrets'
+        run: bash scripts/await.sh 720 --all
 
       - name: Back up the databases
         id: backup
