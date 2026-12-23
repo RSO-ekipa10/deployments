@@ -98,8 +98,8 @@ Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_
 
 A mistake in Git must not cost data. `database`, `broker` and `observability` have `keepsData` in `apps/values.yaml`:
 removing them, or their version file, removes the application and leaves everything it had made. The namespaces and the
-definitions of the Gateway API stay as well. A version file that cannot be read stops the whole chart instead of counting
-as "no version".
+definitions of the Gateway API stay as well. A version file that is empty or cannot be read stops the whole chart instead
+of counting as "no version".
 
 What a newer chart of these no longer has stays in the cluster too. Argo CD then calls the application "OutOfSync" and
 tries again every few minutes, for ever; `await.sh` accepts that and names the objects. Delete them by hand once they are
@@ -114,8 +114,8 @@ Any other service is removed by deleting its version file.
    address of Traefik that name; it stays when the address changes, and the certificate and the Google login need it to.
 3. *cluster > on*. With no version files yet, only Argo CD and the limits of `prod` come up.
 4. Run the pipeline of each service on `main` once, or before all this: versions may be written here from the beginning.
-   Until `infrastructure` is applied, `rollout` skips them. The order does not matter: a service without its database, its broker
-   or its identity provider waits for them.
+   Until `infrastructure` is applied, `rollout` skips them. The order does not matter: a service without its database, its
+   broker or its identity provider waits for them.
 
 ## Looking at it
 
@@ -147,9 +147,12 @@ Settings that are there for a reason seen in practice:
 - The health rule for disks: a disk is made when a Pod first mounts it. The one for the backups is mounted at night, and
   Argo CD would wait for it before it runs the job that makes the services' logins.
 - The health rule for routes: one route to a service that is not there would keep the whole gateway "Degraded".
+- The health rule for CronJobs: a failed nightly backup would block every new version of the database, the repair too.
 - `ignoreDifferences` of cert-manager: AKS changes its webhook, and Argo CD would call it "OutOfSync" for ever.
 - `retry.limit`: enough tries for the five minutes one version gets. Once a try has ended, Argo CD never repeats it by
   itself; at a start of the cluster `await.sh` asks for another. The tries keep the version they began with, so `rollout`
   waits twelve minutes, longer than two of them.
 - A version that changes only its smoke test looks "Synced" to Argo CD, so nothing would run. `await.sh` asks for a sync
   then.
+
+Argo CD checks no checksum of the charts of cert-manager and Traefik; their versions are pinned, their content is not.

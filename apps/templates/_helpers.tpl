@@ -27,15 +27,15 @@ syncPolicy:
 {{- end }}
 
 {{/*
-The file versions/<service>.yaml as a map, empty when there is none. A file that cannot be read must stop everything:
-taken as "no version", it would remove the service. Takes "root" and "name".
+The file versions/<service>.yaml as a map, empty when there is none. A file that cannot be read, or an empty one, must
+stop everything: taken as "no version", it would remove the service. Takes "root" and "name".
 */}}
 {{- define "apps.version" -}}
-{{- $text := .root.Files.Get (printf "versions/%s.yaml" .name) }}
-{{- if $text }}
-{{- $version := fromYaml $text }}
+{{- $path := printf "versions/%s.yaml" .name }}
+{{- if .root.Files.Glob $path }}
+{{- $version := fromYaml (.root.Files.Get $path) }}
 {{- if not (regexMatch "^[0-9a-f]{40}$" (toString $version.revision)) }}
-{{- fail (printf "versions/%s.yaml: revision must be a full commit SHA" .name) }}
+{{- fail (printf "%s: revision must be a full commit SHA" $path) }}
 {{- end }}
 {{- toYaml $version }}
 {{- end }}
