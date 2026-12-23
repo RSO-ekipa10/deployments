@@ -24,6 +24,8 @@ env:
 
 jobs:
   rollout:
+    # Without the login that the repository infrastructure makes, there is no cluster to follow yet.
+    if: vars.AZURE_CLIENT_ID != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: production
