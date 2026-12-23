@@ -34,8 +34,8 @@ kubectl create namespace "$namespace" --dry-run=client --output json \
 
 # Only the values count, so a changed order or an empty line restarts nothing.
 hash=$(grep -E '^[^#]+=' "$file" | sort | sha256sum | cut -d' ' -f1)
-before=$(kubectl get secret "$service-env" --namespace "$namespace" --ignore-not-found \
-  --output jsonpath='{.metadata.annotations.chance/values-sha256}')
+old=$(kubectl get secret "$service-env" --namespace "$namespace" --ignore-not-found --output json)
+before=$(jq -r '.metadata.annotations["chance/values-sha256"] // empty' <<< "$old")
 if [[ "$hash" == "$before" ]]; then
   echo "$service: unchanged"
   exit 0
@@ -43,18 +43,38 @@ fi
 
 # Server-side: a client-side apply would keep a copy of the values in an annotation. The hash comes last, when everything
 # that reads the Secret has been told; a run that stops before is repeated as a whole by the next one.
-kubectl create secret generic "$service-env" --namespace "$namespace" --from-env-file="$file" --dry-run=client --output json \
-  | jq '.metadata.annotations["chance/values-sha256"] = "unfinished"' \
-  | kubectl apply --server-side --field-manager=deployments --force-conflicts -f - > /dev/null
+new=$(kubectl create secret generic "$service-env" --namespace "$namespace" --from-env-file="$file" --dry-run=client --output json \
+  | jq '.metadata.annotations["chance/values-sha256"] = "unfinished"')
+kubectl apply --server-side --field-manager=deployments --force-conflicts -f - <<< "$new" > /dev/null
 echo "$service: Secret $service-env is set"
+
+# Read only while a database is empty. Later the old value stays valid whatever stands here, a leaked one too.
+case $service in
+  identity) first='_CLIENT_SECRET$|^SMTP_|^GOOGLE_|^PLATFORM_ADMIN_|^KC_BOOTSTRAP_' where=Keycloak ;;
+  database) first='^POSTGRES_PASSWORD$' where=PostgreSQL ;;
+  *) first='^$' where= ;;
+esac
+unread=$(jq -rs --arg first "$first" 'if length < 2 then empty else
+  .[0].data as $old | .[1].data | to_entries | map(select((.key | test($first)) and $old[.key] != null and $old[.key] != .value) | .key) | join(", ") end' <<< "$old$new")
+if [[ -n "$unread" ]]; then
+  echo "::warning::$service: $unread changed, but $where keeps the old value until it is changed there by hand (README, Secrets)"
+fi
 
 # A Pod reads its settings only when it starts. The first time there is nothing to restart: Pods that came before their
 # Secret start again by themselves.
 if [[ -n "$before" && "$service" != database ]]; then
   kubectl rollout restart deployment --namespace "$namespace" --selector "app.kubernetes.io/instance=$service"
-elif [[ -n "$before" && -n "$(kubectl get application database --namespace argocd --ignore-not-found --output name)" ]]; then
-  # The server keeps running; its setup job hands the new passwords to the roles, and it runs with every sync.
-  bash "$(dirname "$0")/sync.sh" database apply-secret
-  echo "database: the setup job runs again"
+elif [[ -n "$before" ]]; then
+  # The server keeps running; its setup job hands the new passwords to the roles, and it runs with every sync. Without
+  # Argo CD, or without the application, there is no job yet. Asked one after the other, and not inside [[ ]], so that a
+  # request that fails ends the script instead of looking like "not there".
+  application=$(kubectl get crd applications.argoproj.io --ignore-not-found --output name)
+  if [[ -n "$application" ]]; then
+    application=$(kubectl get application database --namespace argocd --ignore-not-found --output name)
+  fi
+  if [[ -n "$application" ]]; then
+    bash "$(dirname "$0")/sync.sh" database apply-secret
+    echo "database: the setup job runs again"
+  fi
 fi
 kubectl annotate secret "$service-env" --namespace "$namespace" "chance/values-sha256=$hash" --overwrite > /dev/null

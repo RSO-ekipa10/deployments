@@ -16,7 +16,8 @@ on:
         default: status
   schedule:
     # Three times, since GitHub drops a scheduled run now and then, most often at a full hour; a cluster that is off stays
-    # off. In winter 23:17, 0:47 and 3:17. The repository variable KEEP_RUNNING_UNTIL (a date, 2027-01-31) skips them.
+    # off. In winter 23:17, 0:47 and 3:17. The repository variable KEEP_RUNNING_UNTIL (a date, 2027-01-31) skips them
+    # until the night after that day.
     - cron: "17 22 * * *"
     - cron: "47 23 * * *"
     - cron: "17 2 * * *"
@@ -44,7 +45,7 @@ env:
 jobs:
   cluster:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 100
     environment: production
     permissions:
       contents: read
@@ -58,7 +59,9 @@ jobs:
         run: |
           [[ "$UNTIL" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
             || { echo "::warning::KEEP_RUNNING_UNTIL is not a date like 2027-01-31: the cluster goes off"; exit 0; }
-          if [[ "$(date +%F)" < "$UNTIL" ]]; then
+          # All three runs of a night count as the evening it began with: the last one comes after midnight.
+          evening=$(date -d "12 hours ago" +%F)
+          if [[ "$evening" < "$UNTIL" ]]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "::notice::the cluster keeps running: KEEP_RUNNING_UNTIL is $UNTIL"
           fi
@@ -66,6 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.keep.outputs.skip != 'true'
         with:
+          fetch-depth: 0 # the versions before
           persist-credentials: false
 
       - name: Azure login (OIDC)
@@ -80,7 +84,10 @@ jobs:
         id: state
         if: steps.keep.outputs.skip != 'true'
         run: |
-          state=$(bash scripts/power.sh status)
+          ask=status
+          # AKS may be updating itself; the backup needs the end of that.
+          if [[ "$ACTION" == off ]]; then ask=settled; fi
+          state=$(bash scripts/power.sh "$ask")
           echo "state=$state" >> "$GITHUB_OUTPUT"
           echo "The cluster is **$state**." >> "$GITHUB_STEP_SUMMARY"
           [[ "$ACTION" != secrets || "$state" == Running ]] \
@@ -143,12 +150,49 @@ jobs:
         run: bash argocd/install.sh
 
       - name: Every service answers
+        id: await
         if: env.ACTION == 'on'
         env:
           PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
+          AWAIT_FAILED: ${{ runner.temp }}/failed
         run: |
-          bash scripts/await.sh 1500 --all
-          echo "On, and every service answers after $((SECONDS / 60)) more minutes: https://$PUBLIC_HOST" >> "$GITHUB_STEP_SUMMARY"
+          code=0
+          bash scripts/await.sh 1500 --start || code=$?
+          if ((code == 0)); then
+            echo "On, and every service answers after $((SECONDS / 60)) more minutes: https://$PUBLIC_HOST" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ -s "$AWAIT_FAILED" ]]; then
+            echo "failed=$(tr '\n' ' ' < "$AWAIT_FAILED")" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$code"
+
+      - name: The restarted services answer
+        # A wrong value shows only now: the Pod with the old one is gone, or the new one never gets ready.
+        if: env.ACTION == 'secrets'
+        run: bash scripts/await.sh 720 --all
+
+      - name: Token to take versions back
+        id: app
+        # They were released while the cluster was off, so "rollout" could not follow them.
+        if: ${{ !cancelled() && steps.await.outputs.failed != '' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          permission-contents: write
+
+      - name: Take the failed versions back
+        if: ${{ !cancelled() && steps.await.outputs.failed != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          FAILED: ${{ steps.await.outputs.failed }}
+        run: |
+          # Versions may have come in since the checkout.
+          git fetch --quiet origin main
+          git checkout --quiet FETCH_HEAD
+          read -ra failed <<< "$FAILED"
+          bash scripts/after-failure.sh "${failed[@]}"
+          bash scripts/await.sh 720 --all
+          echo "On, with the versions before." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Back up the databases
         id: backup
@@ -161,8 +205,10 @@ jobs:
         # Whatever has failed before it: a cluster that runs on costs money every hour.
         if: ${{ !cancelled() && env.ACTION == 'off' && steps.keep.outputs.skip != 'true' }}
         env:
+          BEFORE: ${{ steps.state.outputs.state }}
           BACKUP: ${{ steps.backup.outcome }}
         run: |
           bash scripts/power.sh off
           echo "Off; the disks stay. Backup before it: ${BACKUP:-skipped}." >> "$GITHUB_STEP_SUMMARY"
-          [[ "$BACKUP" != failure ]] || { echo "::error::the cluster is off, but the backup before it has failed"; exit 1; }
+          [[ "$BEFORE" == Stopped || "$BACKUP" == success ]] \
+            || { echo "::error::the cluster is off, but without a backup before it (${BACKUP:-skipped})"; exit 1; }

@@ -35,6 +35,14 @@ configs:
         end
       end
       return hs
+    # By default a CronJob is "Degraded" from a failed run until the next good one. That fails every sync of the database
+    # before its setup job, also of the version that repairs the backup.
+    resource.customizations.health.batch_CronJob: |
+      hs = { status = "Healthy", message = "" }
+      if obj.status ~= nil and obj.status.lastScheduleTime ~= nil and (obj.status.lastSuccessfulTime or "") < obj.status.lastScheduleTime then
+        hs.message = "the last scheduled run has not succeeded"
+      end
+      return hs
   params:
     # Two charts rendered at a time, or the start after a stop asks for more memory than the node has.
     reposerver.parallelism.limit: 2

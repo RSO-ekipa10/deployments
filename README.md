@@ -21,9 +21,12 @@ There are no secrets here. The repository is public, like the charts it points t
 3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new
    Pods are ready and runs the smoke test of the chart. The old Pods serve until the new ones are ready.
 4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
-   tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after five minutes at the latest.
+   tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after five minutes at the latest; a newer
+   version waits for that end.
 
-While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in.
+While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in, and `cluster`
+takes back the ones that fail. It cannot tell a broken version from one whose neighbour is broken, so with several at once
+read the reasons in the run before releasing them again. A commit that has worked before is never taken back.
 
 To go back by hand: revert the commit here in a pull request, or run the pipeline of the service with the older commit. A
 database migration is not undone by either, so migrations stay compatible with the version before them.
@@ -35,16 +38,18 @@ Run workflow*:
 
 | Action | What happens |
 |---|---|
-| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, waits until the smoke test of every application has passed |
-| `off` | one backup of all databases, then the cluster stops. The disks with the data stay |
-| `secrets` | sets the Secrets again after an organization secret has changed, and restarts only the services whose values did |
+| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more and waits until all have passed |
+| `off` | waits for the end of an update of the cluster, makes one backup of all databases, then stops. The disks with the data stay |
+| `secrets` | sets the Secrets again after an organization secret has changed, restarts only the services whose values did, and waits until they answer |
 | `status` | says whether it runs |
 
-Every night it goes off by itself: at 22:17 UTC, and twice more in case GitHub has skipped a run. The repository variable
-`KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) keeps it on until that day. GitHub stops scheduled runs in a repository where
-nothing has happened for 60 days, so before a longer break look at the cluster once more. After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.
+Every night it goes off by itself: at 22:17 UTC, and twice more in case GitHub has skipped a run. With the repository
+variable `KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) it stays on through that day and goes off in the night after it.
+GitHub stops scheduled runs in a repository where nothing has happened for 60 days, so before a longer break look at the
+cluster once more. After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.
 
 A backup that fails does not keep the cluster running, since the disk with the data stays anyway, but the run ends red.
+It also ends red when Azure does not confirm the stop: then look in the Azure portal, since nodes that still run cost money.
 
 ## Secrets
 
@@ -63,6 +68,16 @@ README of the service lists its keys. They are visible to this repository only.
 One that is not set is skipped. A changed `DATABASE_ENV` restarts nothing: the setup job of the chart runs again and gives
 the roles their new passwords; change the `DATABASE_URL` of the service in the same go.
 
+**Some values are read only while a database is empty**, and changing them here does not change what is accepted. A leaked
+one stays valid until it is changed by hand, and the new one is refused until then. The run warns when one of them changes:
+
+| Value | Where to change it first |
+|---|---|
+| In `IDENTITY_ENV`: the client secrets, the mail login, the Google client, the passwords of the administrators | Keycloak's admin console (see the README of `identity`) |
+| In `DATABASE_ENV`: `POSTGRES_PASSWORD` | PostgreSQL (see the README of `database`) |
+
+A client secret then goes into `IDENTITY_ENV` and into the secret of the service that uses it, followed by `secrets`.
+
 Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_CLIENT_ID` (Terraform, repository
 `infrastructure`), the variable `PUBLIC_HOST`, and for the release App the variable `RELEASE_APP_CLIENT_ID` and the secret
 `RELEASE_APP_KEY`.
@@ -72,9 +87,10 @@ Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it, and `rollout`
   when it takes a version back. It alone may write to `main` without a pull request.
 - **People** change things through a pull request whose `check` has passed.
-- **This repository alone** can log in to the cluster, from `main`, in the environment `production`: with the rights to
-  read, start and stop it. The service repositories have no login. Their key of the release App can change any file here,
-  though, so whoever can merge into one of them is trusted with the cluster too.
+- **This repository alone** can log in to Azure, from `main`, in the environment `production`. In Azure it may only read,
+  start and stop the cluster, but the access it reads makes it administrator inside the cluster, the Secrets included. The
+  service repositories have no login. Their key of the release App can change any file here, though, so whoever can merge
+  into one of them is trusted with the cluster too.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring and the third-party parts are in a project of their own.
 
@@ -82,8 +98,12 @@ Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_
 
 A mistake in Git must not cost data. `database`, `broker` and `observability` have `keepsData` in `apps/values.yaml`:
 removing them, or their version file, removes the application and leaves everything it had made. The namespaces and the
-definitions of the Gateway API stay as well. A version file that cannot be read stops the whole chart instead of counting
-as "no version".
+definitions of the Gateway API stay as well. A version file that is empty or cannot be read stops the whole chart instead
+of counting as "no version".
+
+What a newer chart of these no longer has stays in the cluster too. Argo CD then calls the application "OutOfSync" and
+tries again every few minutes, for ever; `await.sh` accepts that and names the objects. Delete them by hand once they are
+of no use.
 
 Any other service is removed by deleting its version file.
 
@@ -94,8 +114,8 @@ Any other service is removed by deleting its version file.
    address of Traefik that name; it stays when the address changes, and the certificate and the Google login need it to.
 3. *cluster > on*. With no version files yet, only Argo CD and the limits of `prod` come up.
 4. Run the pipeline of each service on `main` once, or before all this: versions may be written here from the beginning.
-   Until `infrastructure` is applied, `rollout` skips them. The order does not matter: a service without its database, its broker
-   or its identity provider waits for them.
+   Until `infrastructure` is applied, `rollout` skips them. The order does not matter: a service without its database, its
+   broker or its identity provider waits for them.
 
 ## Looking at it
 
@@ -115,6 +135,7 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 |---|---|
 | A new service | its name in `apps/values.yaml`; `RELEASE_APP_KEY` visible to its repository; `release: true` in its pipeline |
 | cert-manager, Traefik, the Gateway API | `platform` in `apps/values.yaml`. Traefik's values are in the repository `gateway`, whose checks render the same version: change both |
+| A runtime key of a service, without a restart | `settings` of the service in `apps/values.yaml`. By hand in the cluster it would be undone |
 | The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
 | Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `rollout` applies them |
 
@@ -127,10 +148,12 @@ Settings that are there for a reason seen in practice:
 - The health rule for disks: a disk is made when a Pod first mounts it. The one for the backups is mounted at night, and
   Argo CD would wait for it before it runs the job that makes the services' logins.
 - The health rule for routes: one route to a service that is not there would keep the whole gateway "Degraded".
+- The health rule for CronJobs: a failed nightly backup would block every new version of the database, the repair too.
 - `ignoreDifferences` of cert-manager: AKS changes its webhook, and Argo CD would call it "OutOfSync" for ever.
-- `retry.refresh`: a repaired version takes over at the next try. Without it Argo CD first uses up the tries of the broken
-  one.
 - `retry.limit`: enough tries for the five minutes one version gets. Once a try has ended, Argo CD never repeats it by
-  itself; at a start of the cluster `await.sh` asks for another.
+  itself; at a start of the cluster `await.sh` asks for another. The tries keep the version they began with, so `rollout`
+  waits twelve minutes, longer than two of them.
 - A version that changes only its smoke test looks "Synced" to Argo CD, so nothing would run. `await.sh` asks for a sync
   then.
+
+Argo CD checks no checksum of the charts of cert-manager and Traefik; their versions are pinned, their content is not.
