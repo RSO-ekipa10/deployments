@@ -93,7 +93,8 @@ Any other service is removed by deleting its version file.
 2. `PUBLIC_HOST` is `<publicName of apps/values.yaml>.<region of the cluster>.cloudapp.azure.com`. Azure gives the public
    address of Traefik that name; it stays when the address changes, and the certificate and the Google login need it to.
 3. *cluster > on*. With no version files yet, only Argo CD and the limits of `prod` come up.
-4. Run the pipeline of each service on `main` once. The order does not matter: a service without its database, its broker
+4. Run the pipeline of each service on `main` once, or before all this: versions may be written here from the beginning.
+   Until `infrastructure` is applied, `rollout` skips them. The order does not matter: a service without its database, its broker
    or its identity provider waits for them.
 
 ## Looking at it
