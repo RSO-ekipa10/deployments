@@ -1,0 +1,102 @@
+# Settings of the running cluster.
+#   secrets   the Secrets of the services, after an organization secret has changed
+#   status    say what it is doing
+name: cluster
+run-name: Cluster ${{ inputs.action }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [status, secrets]
+        default: status
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cluster
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ACTION: ${{ inputs.action }}
+  RESOURCE_GROUP: rso-rg
+  CLUSTER: rso-cluster
+  KUBECTL_VERSION: v1.35.10 # minor version of the cluster
+
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # OIDC login to Azure
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Azure login (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: State
+        id: state
+        run: |
+          state=$(bash scripts/power.sh status)
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "The cluster is **$state**." >> "$GITHUB_STEP_SUMMARY"
+          [[ "$ACTION" != secrets || "$state" == Running ]] \
+            || { echo "::error::the cluster is $state: its Secrets can only be set while it runs"; exit 1; }
+
+      - name: Kubernetes context
+        if: env.ACTION == 'secrets'
+        uses: azure/aks-set-context@883bdc8d8d1d0fd87e66cc4ba6f0b618f9eb5281 # v5.0.1
+        with:
+          resource-group: ${{ env.RESOURCE_GROUP }}
+          cluster-name: ${{ env.CLUSTER }}
+
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        if: env.ACTION == 'secrets'
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+
+      - name: Secrets of the services
+        if: env.ACTION == 'secrets'
+        env:
+          DATABASE: ${{ secrets.DATABASE_ENV }}
+          IDENTITY: ${{ secrets.IDENTITY_ENV }}
+          TENANTS: ${{ secrets.TENANTS_ENV }}
+          PAYMENT_PROVIDER: ${{ secrets.PAYMENT_PROVIDER_ENV }}
+          PAYMENTS: ${{ secrets.PAYMENTS_ENV }}
+          AUDIT: ${{ secrets.AUDIT_ENV }}
+          MARKETS: ${{ secrets.MARKETS_ENV }}
+          TRADING: ${{ secrets.TRADING_ENV }}
+          MARKET_DATA: ${{ secrets.MARKET_DATA_ENV }}
+          MARKET_MAKER: ${{ secrets.MARKET_MAKER_ENV }}
+          GATEWAY: ${{ secrets.GATEWAY_ENV }}
+          OBSERVABILITY: ${{ secrets.OBSERVABILITY_ENV }}
+        run: |
+          apply() { APP_ENV="${!1}" bash scripts/apply-secret.sh "$2" "$3"; }
+          apply DATABASE database prod
+          apply IDENTITY identity prod
+          apply TENANTS tenants prod
+          apply PAYMENT_PROVIDER payment-provider prod
+          apply PAYMENTS payments prod
+          apply AUDIT audit prod
+          apply MARKETS markets prod
+          apply TRADING trading prod
+          apply MARKET_DATA market-data prod
+          apply MARKET_MAKER market-maker prod
+          apply GATEWAY gateway gateway
+          apply OBSERVABILITY observability monitoring

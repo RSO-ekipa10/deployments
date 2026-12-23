@@ -9,7 +9,7 @@ apps/              one Argo CD application per service and third-party part (a s
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
 argocd/            Argo CD itself: installation, settings, the root application
 scripts/           what the workflows do; each runs from a laptop too
-.github/workflows/ check, rollout
+.github/workflows/ check, rollout, cluster
 ```
 
 There are no secrets here. The repository is public, like the charts it points to, so Argo CD needs no login for either.
@@ -25,6 +25,25 @@ There are no secrets here. The repository is public, like the charts it points t
 
 To go back by hand: revert the commit here in a pull request, or run the pipeline of the service with the older commit. A
 database migration is not undone by either, so migrations stay compatible with the version before them.
+
+## Secrets
+
+`cluster` makes a Kubernetes Secret `<service>-env` from each of these organization secrets, lines of `KEY=value`; the
+README of the service lists its keys. They are visible to this repository only.
+
+| Organization secret | Secret | Namespace |
+|---|---|---|
+| `DATABASE_ENV` | `database-env` | `prod` |
+| `IDENTITY_ENV` | `identity-env` | `prod` |
+| `TENANTS_ENV`, `PAYMENTS_ENV`, `PAYMENT_PROVIDER_ENV`, `AUDIT_ENV` | `<service>-env` | `prod` |
+| `MARKETS_ENV`, `TRADING_ENV`, `MARKET_DATA_ENV`, `MARKET_MAKER_ENV` | `<service>-env` | `prod` |
+| `GATEWAY_ENV` | `gateway-env` | `gateway` |
+| `OBSERVABILITY_ENV` | `observability-env` | `monitoring` |
+
+One that is not set is skipped. A changed `DATABASE_ENV` restarts nothing: the setup job of the chart runs again and gives
+the roles their new passwords; change the `DATABASE_URL` of the service in the same go.
+
+After one has changed: *Actions > cluster > Run workflow > secrets*. It restarts only the services whose values did.
 
 ## Who may do what
 
