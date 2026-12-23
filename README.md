@@ -68,6 +68,16 @@ README of the service lists its keys. They are visible to this repository only.
 One that is not set is skipped. A changed `DATABASE_ENV` restarts nothing: the setup job of the chart runs again and gives
 the roles their new passwords; change the `DATABASE_URL` of the service in the same go.
 
+**Some values are read only while a database is empty**, and changing them here does not change what is accepted. A leaked
+one stays valid until it is changed by hand, and the new one is refused until then. The run warns when one of them changes:
+
+| Value | Where to change it first |
+|---|---|
+| In `IDENTITY_ENV`: the client secrets, the mail login, the Google client, the passwords of the administrators | Keycloak's admin console (see the README of `identity`) |
+| In `DATABASE_ENV`: `POSTGRES_PASSWORD` | PostgreSQL (see the README of `database`) |
+
+A client secret then goes into `IDENTITY_ENV` and into the secret of the service that uses it, followed by `secrets`.
+
 Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_CLIENT_ID` (Terraform, repository
 `infrastructure`), the variable `PUBLIC_HOST`, and for the release App the variable `RELEASE_APP_CLIENT_ID` and the secret
 `RELEASE_APP_KEY`.
@@ -77,9 +87,10 @@ Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it, and `rollout`
   when it takes a version back. It alone may write to `main` without a pull request.
 - **People** change things through a pull request whose `check` has passed.
-- **This repository alone** can log in to the cluster, from `main`, in the environment `production`: with the rights to
-  read, start and stop it. The service repositories have no login. Their key of the release App can change any file here,
-  though, so whoever can merge into one of them is trusted with the cluster too.
+- **This repository alone** can log in to Azure, from `main`, in the environment `production`. In Azure it may only read,
+  start and stop the cluster, but the access it reads makes it administrator inside the cluster, the Secrets included. The
+  service repositories have no login. Their key of the release App can change any file here, though, so whoever can merge
+  into one of them is trusted with the cluster too.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring and the third-party parts are in a project of their own.
 
