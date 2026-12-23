@@ -1,0 +1,125 @@
+# Follows what a change on main does in the cluster. Argo CD brings it in; this waits for the smoke tests. With the
+# cluster off there is nothing to follow: the next start brings everything in.
+name: rollout
+run-name: "${{ github.event.head_commit.message }}"
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/**", "argocd/**"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RESOURCE_GROUP: rso-rg
+  CLUSTER: rso-cluster
+  HELM_VERSION: v4.3.1
+  KUBECTL_VERSION: v1.35.10 # minor version of the cluster
+
+jobs:
+  rollout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # OIDC login to Azure
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the versions before
+          persist-credentials: false
+
+      - name: What has changed
+        id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git cat-file -e "$BEFORE^{commit}" 2> /dev/null || BEFORE=$(git hash-object -t tree /dev/null)
+          services=$(git diff --name-only --diff-filter=AM "$BEFORE" "$GITHUB_SHA" -- apps/versions | sed -n 's|.*/\(.*\)\.yaml$|\1|p' | tr '\n' ' ')
+          argocd=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- argocd | head -1)
+          {
+            echo "services=$services"
+            echo "argocd=${argocd:+true}"
+          } >> "$GITHUB_OUTPUT"
+          echo "services: ${services:-none}"
+
+      - name: Azure login (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Is the cluster on
+        id: state
+        run: |
+          state=$(bash scripts/power.sh status)
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          [[ "$state" == Running ]] || echo "The cluster is $state. The next start brings this in." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Kubernetes context
+        if: steps.state.outputs.state == 'Running'
+        uses: azure/aks-set-context@883bdc8d8d1d0fd87e66cc4ba6f0b618f9eb5281 # v5.0.1
+        with:
+          resource-group: ${{ env.RESOURCE_GROUP }}
+          cluster-name: ${{ env.CLUSTER }}
+
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        if: steps.state.outputs.state == 'Running'
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        if: steps.state.outputs.state == 'Running' && steps.changed.outputs.argocd == 'true'
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Argo CD itself
+        if: steps.state.outputs.state == 'Running' && steps.changed.outputs.argocd == 'true'
+        run: bash argocd/install.sh
+
+      - name: Wait for the smoke tests
+        id: await
+        if: steps.state.outputs.state == 'Running'
+        env:
+          SERVICES: ${{ steps.changed.outputs.services }}
+        run: |
+          failed=()
+          unknown=()
+          # Longer than Argo CD gives one try (argocd/values.yaml), so its own reason shows up here.
+          for name in apps $SERVICES; do
+            code=0
+            bash scripts/await.sh 420 "$name" || code=$?
+            case $code in
+              0) ;;
+              1) failed+=("$name") ;;
+              *) unknown+=("$name") ;;
+            esac
+          done
+          echo "failed=${failed[*]}" >> "$GITHUB_OUTPUT"
+          if ((${#unknown[@]} > 0)); then
+            echo "Not known whether it runs: ${unknown[*]}" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if ((${#failed[@]} == 0)); then
+            echo "In the cluster: ${SERVICES:-no service has changed}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Why it failed
+        if: ${{ !cancelled() && steps.await.outputs.failed != '' }}
+        env:
+          FAILED: ${{ steps.await.outputs.failed }}
+        run: |
+          for name in $FAILED; do
+            echo "### $name failed" >> "$GITHUB_STEP_SUMMARY"
+            application=$(kubectl get application "$name" --namespace argocd --output json)
+            jq -r '.status.operationState | .message, (.syncResult.resources[]? | select(.status == "SyncFailed" or .hookPhase == "Failed") | "- \(.kind)/\(.name): \(.message)")' <<< "$application" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          exit 1

@@ -9,7 +9,7 @@ apps/              one Argo CD application per service and third-party part (a s
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
 argocd/            Argo CD itself: installation, settings, the root application
 scripts/           what the workflows do; each runs from a laptop too
-.github/workflows/ check
+.github/workflows/ check, rollout
 ```
 
 There are no secrets here. The repository is public, like the charts it points to, so Argo CD needs no login for either.
@@ -19,7 +19,9 @@ There are no secrets here. The repository is public, like the charts it points t
 1. A merge in the repository of a service runs its tests and builds the image once.
 2. Its pipeline writes the commit and the image digest into `apps/versions/<service>.yaml` here ("Release tenants 1a2b3c4").
 3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new Pods are ready and runs the
-   smoke test of the chart. The old Pods serve until the new ones are ready. One try ends after five minutes at the latest.
+   smoke test of the chart. The old Pods serve until the new ones are ready.
+4. The workflow `rollout` waits for the result and ends red when the version fails. One try ends after five minutes at the
+   latest.
 
 To go back, revert the commit here in a pull request, or run the pipeline of the service with the older commit. A database
 migration is not undone by either, so migrations stay compatible with the version before them.
@@ -27,6 +29,8 @@ migration is not undone by either, so migrations stay compatible with the versio
 ## Who may do what
 
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it.
+- **This repository alone** can log in to the cluster, from `main`, in the environment `production`. The service repositories
+  cannot.
 - **People** change things through a pull request whose `check` has passed.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring and the third-party parts are in a project of their own.
@@ -43,7 +47,9 @@ Any other service is removed by deleting its version file.
 ## Looking at it
 
 ```bash
+az aks get-credentials --resource-group rso-rg --name rso-cluster
 kubectl get applications -n argocd                    # version, synced, healthy
+bash scripts/await.sh 60 --all                        # the same, and why something is not ready
 kubectl port-forward service/argocd-server -n argocd 8443:443
 ```
 
@@ -57,7 +63,7 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 | A new service | its name in `apps/values.yaml`; `RELEASE_APP_KEY` visible to its repository; `release: true` in its pipeline |
 | cert-manager, Traefik, the Gateway API | `platform` in `apps/values.yaml`. Traefik's values are in the repository `gateway`, whose checks render the same version: change both |
 | The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
-| Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `bash argocd/install.sh` applies them |
+| Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `rollout` applies them |
 
 `check` renders every application as Argo CD will, with the charts at their pinned commits, and holds the result against
 the Kubernetes schemas. The same from a laptop: `bash scripts/render.sh /tmp/rendered`.
@@ -73,3 +79,5 @@ Settings that are there for a reason seen in practice:
   one.
 - `retry.limit`: enough tries for the five minutes one version gets. Once a try has ended, Argo CD never repeats it by
   itself; at a start of the cluster `await.sh` asks for another.
+- A version that changes only its smoke test looks "Synced" to Argo CD, so nothing would run. `await.sh` asks for a sync
+  then.
