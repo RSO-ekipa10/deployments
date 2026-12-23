@@ -135,6 +135,7 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 |---|---|
 | A new service | its name in `apps/values.yaml`; `RELEASE_APP_KEY` visible to its repository; `release: true` in its pipeline |
 | cert-manager, Traefik, the Gateway API | `platform` in `apps/values.yaml`. Traefik's values are in the repository `gateway`, whose checks render the same version: change both |
+| A runtime key of a service, without a restart | `settings` of the service in `apps/values.yaml`. By hand in the cluster it would be undone |
 | The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
 | Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `rollout` applies them |
 

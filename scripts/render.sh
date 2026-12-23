@@ -49,10 +49,10 @@ while IFS= read -r application; do
     fi
     while IFS= read -r file; do arguments+=(--values "$folder/$file"); done < <(jq -r '.helm.valueFiles[]?' <<< "$source")
   fi
-  while IFS= read -r parameter; do
+  while IFS= read -r flag && IFS= read -r parameter; do
     # Helm splits a value at a comma.
-    arguments+=(--set-string "${parameter//,/\\,}")
-  done < <(jq -r '.helm.parameters[]? | .name + "=" + .value' <<< "$source")
+    arguments+=("$flag" "${parameter//,/\\,}")
+  done < <(jq -r '.helm.parameters[]? | (if .forceString then "--set-string" else "--set" end), .name + "=" + .value' <<< "$source")
   helm template "$(jq -r .helm.releaseName <<< "$source")" "${chart[@]}" --namespace "$namespace" --include-crds "${arguments[@]}" > "$out/$name.yaml"
   echo "rendered $name"
 done < "$work/applications"

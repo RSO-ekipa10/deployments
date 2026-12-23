@@ -1,5 +1,11 @@
 {{- range $name, $service := .Values.services }}
 {{- with include "apps.version" (dict "root" $ "name" $name) | fromYaml }}
+{{- $parameters := .parameters | default list }}
+{{- range $key, $value := $service.settings }}
+{{- /* toString would write a million as 1e+06 */}}
+{{- $text := kindIs "string" $value | ternary $value (toJson $value) }}
+{{- $parameters = append $parameters (dict "name" $key "value" $text "forceString" (kindIs "string" $value)) }}
+{{- end }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -21,7 +27,7 @@ spec:
       releaseName: {{ $name }}
       valueFiles:
         - values-prod.yaml
-      {{- with .parameters }}
+      {{- with $parameters }}
       parameters:
         {{- toYaml . | nindent 8 }}
       {{- end }}
