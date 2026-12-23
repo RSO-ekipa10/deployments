@@ -1,0 +1,72 @@
+# Values of the official Argo CD chart (https://argoproj.github.io/argo-helm); its version is in install.sh. One replica of
+# each part and small requests: the node is small, and while Argo CD is away the services run on, only nothing new
+# arrives.
+
+global:
+  networkPolicy:
+    create: true
+
+configs:
+  cm:
+    # How often Git is asked for changes. A webhook would be faster, but Argo CD has no public address.
+    timeout.reconciliation: 60s
+    timeout.reconciliation.jitter: 15s
+    # A disk is made when the first Pod mounts it, and the one for the backups is mounted at night. Argo CD would wait for
+    # it and never get to the job that makes the services' logins.
+    resource.customizations.health.PersistentVolumeClaim: |
+      hs = { status = "Healthy", message = "" }
+      if obj.status ~= nil and obj.status.phase ~= nil then
+        hs.message = obj.status.phase
+        if obj.status.phase == "Lost" then hs.status = "Degraded" end
+      end
+      return hs
+    # A route whose service is not there answers 500 by itself. By default it makes the whole gateway "Degraded", and the
+    # gateway would wait for the last of the services.
+    resource.customizations.health.gateway.networking.k8s.io_HTTPRoute: |
+      hs = { status = "Progressing", message = "no gateway has taken the route yet" }
+      if obj.status == nil or obj.status.parents == nil then return hs end
+      for _, parent in ipairs(obj.status.parents) do
+        for _, condition in ipairs(parent.conditions or {}) do
+          if condition.type == "Accepted" and condition.status == "True" then
+            hs = { status = "Healthy", message = "" }
+          elseif condition.type == "Accepted" and condition.status == "False" then
+            return { status = "Degraded", message = condition.message }
+          end
+        end
+      end
+      return hs
+  params:
+    # Two charts rendered at a time, or the start after a stop asks for more memory than the node has.
+    reposerver.parallelism.limit: 2
+    # A version that never gets ready (an image that is not there, a Pod that keeps failing) ends its try after this
+    # long. The old Pods serve meanwhile, but nothing newer is brought in before the try has ended.
+    controller.sync.timeout.seconds: 300
+
+controller:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 768Mi }
+
+repoServer:
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits: { memory: 512Mi }
+
+# The page and the API. Not public: kubectl port-forward service/argocd-server -n argocd 8443:443
+server:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+redis:
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+
+# Not used: the two of us log in as admin, nothing sends messages, and every application stands in the chart apps.
+dex:
+  enabled: false
+notifications:
+  enabled: false
+applicationSet:
+  replicas: 0

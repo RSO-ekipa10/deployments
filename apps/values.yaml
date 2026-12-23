@@ -1,15 +1,20 @@
 # The chart of a service is the folder helm of <repositories>/<service>, at the commit in versions/<service>.yaml.
 repositories: https://github.com/RSO-ekipa10
 
+# The name in front of .<region>.cloudapp.azure.com, which Azure gives the public address of Traefik for free. The whole
+# name is the organization variable PUBLIC_HOST. It stays the same when the address behind it changes.
+publicName: chance-ekipa10
+
 # A service runs once versions/<service>.yaml exists; its pipeline writes that file. Deleting the file removes the
 # service. Settings:
 #   namespace      default prod
+#   keepsData      its objects are never deleted from here, since a disk would go with them
 #   clusterWide    its chart has cluster roles
 services:
-  database: {}
-  broker: {}
+  database: { keepsData: true }
+  broker: { keepsData: true }
   identity: {}
-  observability: { namespace: monitoring, clusterWide: true }
+  observability: { namespace: monitoring, keepsData: true, clusterWide: true }
   tenants: {}
   payment-provider: {}
   payments: {}
@@ -20,3 +25,13 @@ services:
   market-maker: {}
   gateway: { namespace: gateway }
   web: {}
+
+# Third-party parts, and the limits of the namespace prod. cert-manager and Traefik take their values from the gateway's
+# repository, at the commit in versions/gateway.yaml, and come and go with it.
+platform:
+  # Tag v1.6.3, the version Traefik 3.7 supports.
+  gatewayApi: c0836133e24073fcdcdbb1713aba3cc73a89d0b5
+  certManager: v1.21.3
+  traefik: 42.3.1
+  # A commit of the repository infrastructure, folder cluster.
+  limits: ce1d6454e0b7a78fa7149e49c81772da07cc2fb2

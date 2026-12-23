@@ -4,9 +4,10 @@ What runs in the cluster of **Chance**, as files. Argo CD in the cluster reads t
 match it: a version that is written here runs a few minutes later, and a change made by hand in the cluster is undone.
 
 ```
-apps/              one Argo CD application per service (a small Helm chart)
-  values.yaml      which services there are
+apps/              one Argo CD application per service and third-party part (a small Helm chart)
+  values.yaml      which services there are, the public name, versions of the third-party parts
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
+argocd/            Argo CD itself: installation, settings, the root application
 scripts/           what the workflows do; each runs from a laptop too
 .github/workflows/ check
 ```
@@ -17,8 +18,8 @@ There are no secrets here. The repository is public, like the charts it points t
 
 1. A merge in the repository of a service runs its tests and builds the image once.
 2. Its pipeline writes the commit and the image digest into `apps/versions/<service>.yaml` here ("Release tenants 1a2b3c4").
-3. Argo CD renders the chart of that commit with those values, applies it, waits until the new Pods are ready and runs the
-   smoke test of the chart. The old Pods serve until the new ones are ready.
+3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new Pods are ready and runs the
+   smoke test of the chart. The old Pods serve until the new ones are ready. One try ends after five minutes at the latest.
 
 To go back, revert the commit here in a pull request, or run the pipeline of the service with the older commit. A database
 migration is not undone by either, so migrations stay compatible with the version before them.
@@ -28,12 +29,47 @@ migration is not undone by either, so migrations stay compatible with the versio
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it.
 - **People** change things through a pull request whose `check` has passed.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
-  chart says. Monitoring is in a project of its own.
+  chart says. Monitoring and the third-party parts are in a project of their own.
+
+## What cannot be deleted from here
+
+A mistake in Git must not cost data. `database`, `broker` and `observability` have `keepsData` in `apps/values.yaml`:
+removing them, or their version file, removes the application and leaves everything it had made. The namespaces and the
+definitions of the Gateway API stay as well. A version file that cannot be read stops the whole chart instead of counting
+as "no version".
+
+Any other service is removed by deleting its version file.
+
+## Looking at it
+
+```bash
+kubectl get applications -n argocd                    # version, synced, healthy
+kubectl port-forward service/argocd-server -n argocd 8443:443
+```
+
+Argo CD's page is then at <https://localhost:8443>, user `admin`; the password is in the Secret
+`argocd-initial-admin-secret`. It has no public address.
 
 ## Changing something
 
-A new service is its name in `apps/values.yaml`, `RELEASE_APP_KEY` visible to its repository and `release: true` in its
-pipeline. Deleting the version file of a service removes it.
+| What | Where |
+|---|---|
+| A new service | its name in `apps/values.yaml`; `RELEASE_APP_KEY` visible to its repository; `release: true` in its pipeline |
+| cert-manager, Traefik, the Gateway API | `platform` in `apps/values.yaml`. Traefik's values are in the repository `gateway`, whose checks render the same version: change both |
+| The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
+| Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `bash argocd/install.sh` applies them |
 
 `check` renders every application as Argo CD will, with the charts at their pinned commits, and holds the result against
 the Kubernetes schemas. The same from a laptop: `bash scripts/render.sh /tmp/rendered`.
+
+Settings that are there for a reason seen in practice:
+
+- `ServerSideApply`: the definitions of the Gateway API are too large for the annotation that a client-side apply writes.
+- The health rule for disks: a disk is made when a Pod first mounts it. The one for the backups is mounted at night, and
+  Argo CD would wait for it before it runs the job that makes the services' logins.
+- The health rule for routes: one route to a service that is not there would keep the whole gateway "Degraded".
+- `ignoreDifferences` of cert-manager: AKS changes its webhook, and Argo CD would call it "OutOfSync" for ever.
+- `retry.refresh`: a repaired version takes over at the next try. Without it Argo CD first uses up the tries of the broken
+  one.
+- `retry.limit`: enough tries for the five minutes one version gets. Once a try has ended, Argo CD never repeats it by
+  itself; at a start of the cluster `await.sh` asks for another.

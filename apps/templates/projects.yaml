@@ -30,16 +30,30 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
 spec:
-  description: Monitoring, which reads the whole cluster
+  description: Third-party parts, monitoring and the limits of prod
   sourceRepos:
+    - {{ .Values.repositories }}/infrastructure
+    - {{ .Values.repositories }}/gateway
     {{- range $name, $service := .Values.services }}
     {{- if $service.clusterWide }}
     - {{ $.Values.repositories }}/{{ $name }}
     {{- end }}
     {{- end }}
+    - https://github.com/kubernetes-sigs/gateway-api
+    - https://charts.jetstack.io
+    - https://traefik.github.io/charts
   destinations:
     - server: https://kubernetes.default.svc
+      namespace: prod
+    - server: https://kubernetes.default.svc
+      namespace: gateway
+    - server: https://kubernetes.default.svc
       namespace: monitoring
+    - server: https://kubernetes.default.svc
+      namespace: cert-manager
+    # Leader election of cert-manager.
+    - server: https://kubernetes.default.svc
+      namespace: kube-system
   clusterResourceWhitelist:
     - group: "*"
       kind: "*"

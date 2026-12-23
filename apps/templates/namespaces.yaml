@@ -1,0 +1,11 @@
+{{- range list "prod" "gateway" "monitoring" "cert-manager" }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ . }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    # A namespace takes everything in it along, the disks included.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+{{- end }}

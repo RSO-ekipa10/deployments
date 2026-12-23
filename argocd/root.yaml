@@ -1,0 +1,26 @@
+# The one application made by hand: it installs the chart apps, which holds all the others.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RSO-ekipa10/deployments
+    targetRevision: main
+    path: apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 4
+      refresh: true
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 1m
