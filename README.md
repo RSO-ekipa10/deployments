@@ -23,8 +23,24 @@ There are no secrets here. The repository is public, like the charts it points t
 4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
    tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after five minutes at the latest.
 
+While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in.
+
 To go back by hand: revert the commit here in a pull request, or run the pipeline of the service with the older commit. A
 database migration is not undone by either, so migrations stay compatible with the version before them.
+
+## On and off
+
+A node costs money for every hour it runs, and most of the time nobody uses the application (ADR-070). *Actions > cluster >
+Run workflow*:
+
+| Action | What happens |
+|---|---|
+| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, waits until the smoke test of every application has passed |
+| `off` | the cluster stops. The disks with the data stay |
+| `secrets` | sets the Secrets again after an organization secret has changed, and restarts only the services whose values did |
+| `status` | says whether it runs |
+
+After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.
 
 ## Secrets
 
@@ -43,14 +59,13 @@ README of the service lists its keys. They are visible to this repository only.
 One that is not set is skipped. A changed `DATABASE_ENV` restarts nothing: the setup job of the chart runs again and gives
 the roles their new passwords; change the `DATABASE_URL` of the service in the same go.
 
-After one has changed: *Actions > cluster > Run workflow > secrets*. It restarts only the services whose values did.
-
 ## Who may do what
 
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it, and `rollout`
   when it takes a version back. It alone may write to `main` without a pull request.
-- **This repository alone** can log in to the cluster, from `main`, in the environment `production`. The service repositories
-  cannot.
+- **This repository alone** can log in to the cluster, from `main`, in the environment `production`: with the rights to
+  read, start and stop it. The service repositories have no login. Their key of the release App can change any file here,
+  though, so whoever can merge into one of them is trusted with the cluster too.
 - **People** change things through a pull request whose `check` has passed.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring and the third-party parts are in a project of their own.

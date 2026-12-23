@@ -1,5 +1,7 @@
-# Settings of the running cluster.
-#   secrets   the Secrets of the services, after an organization secret has changed
+# The switch of the cluster. A node costs money while it runs, and nobody uses the application at night (ADR-070).
+#   on        start it, bring Secrets and Argo CD up to date, wait until every service answers
+#   off       stop it; the disks stay
+#   secrets   only the Secrets, after an organization secret has changed
 #   status    say what it is doing
 name: cluster
 run-name: Cluster ${{ inputs.action }}
@@ -10,14 +12,16 @@ on:
       action:
         description: What to do
         type: choice
-        options: [status, secrets]
+        options: [status, "on", "off", secrets]
         default: status
 
 permissions:
   contents: read
 
 concurrency:
-  group: cluster
+  # On and off never overlap: the second one waits for the first. Only one can wait, and a newer one takes its place, so
+  # "status" stays out of it.
+  group: ${{ inputs.action == 'status' && format('status-{0}', github.run_id) || 'cluster' }}
   cancel-in-progress: false
 
 defaults:
@@ -28,12 +32,13 @@ env:
   ACTION: ${{ inputs.action }}
   RESOURCE_GROUP: rso-rg
   CLUSTER: rso-cluster
+  HELM_VERSION: v4.3.1
   KUBECTL_VERSION: v1.35.10 # minor version of the cluster
 
 jobs:
   cluster:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 75
     environment: production
     permissions:
       contents: read
@@ -57,22 +62,32 @@ jobs:
           echo "state=$state" >> "$GITHUB_OUTPUT"
           echo "The cluster is **$state**." >> "$GITHUB_STEP_SUMMARY"
           [[ "$ACTION" != secrets || "$state" == Running ]] \
-            || { echo "::error::the cluster is $state: its Secrets can only be set while it runs"; exit 1; }
+            || { echo "::error::the cluster is $state: its Secrets are set when it goes on"; exit 1; }
+
+      - name: Start the cluster
+        if: env.ACTION == 'on'
+        run: bash scripts/power.sh on
 
       - name: Kubernetes context
-        if: env.ACTION == 'secrets'
+        if: env.ACTION == 'on' || env.ACTION == 'secrets' || (env.ACTION == 'off' && steps.state.outputs.state == 'Running')
         uses: azure/aks-set-context@883bdc8d8d1d0fd87e66cc4ba6f0b618f9eb5281 # v5.0.1
         with:
           resource-group: ${{ env.RESOURCE_GROUP }}
           cluster-name: ${{ env.CLUSTER }}
 
       - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
-        if: env.ACTION == 'secrets'
+        if: env.ACTION != 'status'
         with:
           version: ${{ env.KUBECTL_VERSION }}
 
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        if: env.ACTION == 'on'
+        with:
+          version: ${{ env.HELM_VERSION }}
+
       - name: Secrets of the services
-        if: env.ACTION == 'secrets'
+        # Before Argo CD: a service that starts without its Secret only fails and starts again.
+        if: env.ACTION == 'on' || env.ACTION == 'secrets'
         env:
           DATABASE: ${{ secrets.DATABASE_ENV }}
           IDENTITY: ${{ secrets.IDENTITY_ENV }}
@@ -100,3 +115,22 @@ jobs:
           apply MARKET_MAKER market-maker prod
           apply GATEWAY gateway gateway
           apply OBSERVABILITY observability monitoring
+
+      - name: Argo CD
+        if: env.ACTION == 'on'
+        run: bash argocd/install.sh
+
+      - name: Every service answers
+        if: env.ACTION == 'on'
+        env:
+          PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
+        run: |
+          bash scripts/await.sh 1500 --all
+          echo "On, and every service answers after $((SECONDS / 60)) more minutes: https://$PUBLIC_HOST" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop the cluster
+        # Whatever has failed before it: a cluster that runs on costs money every hour.
+        if: ${{ !cancelled() && env.ACTION == 'off' }}
+        run: |
+          bash scripts/power.sh off
+          echo "Off; the disks stay." >> "$GITHUB_STEP_SUMMARY"
