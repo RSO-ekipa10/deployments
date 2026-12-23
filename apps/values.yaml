@@ -8,12 +8,13 @@ publicName: chance-ekipa10
 # A service runs once versions/<service>.yaml exists; its pipeline writes that file. Deleting the file removes the
 # service. Settings:
 #   namespace      default prod
+#   keepsData      its objects are never deleted from here, since a disk would go with them
 #   clusterWide    its chart has cluster roles
 services:
-  database: {}
-  broker: {}
+  database: { keepsData: true }
+  broker: { keepsData: true }
   identity: {}
-  observability: { namespace: monitoring, clusterWide: true }
+  observability: { namespace: monitoring, keepsData: true, clusterWide: true }
   tenants: {}
   payment-provider: {}
   payments: {}

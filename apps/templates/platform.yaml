@@ -16,10 +16,10 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: prod
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.syncPolicy" (dict "keep" false) | nindent 2 }}
 {{- if $gateway }}
 ---
-# The CRDs of the Gateway API.
+# The CRDs of the Gateway API. Deleting them would delete every route and the gateway with them.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -36,7 +36,7 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: gateway
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.syncPolicy" (dict "keep" true) | nindent 2 }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -69,7 +69,7 @@ spec:
       name: cert-manager-webhook
       jqPathExpressions:
         - .webhooks[].namespaceSelector.matchExpressions[] | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")
-  {{- include "apps.syncPolicy" (dict "ignores" true) | nindent 2 }}
+  {{- include "apps.syncPolicy" (dict "keep" true "ignores" true) | nindent 2 }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -98,5 +98,5 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: gateway
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.syncPolicy" (dict "keep" true) | nindent 2 }}
 {{- end }}

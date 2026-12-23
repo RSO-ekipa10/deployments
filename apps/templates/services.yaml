@@ -6,9 +6,11 @@ kind: Application
 metadata:
   name: {{ $name }}
   namespace: {{ $.Release.Namespace }}
+  {{- if not $service.keepsData }}
   # Removes the objects of the service together with this application.
   finalizers:
     - resources-finalizer.argocd.argoproj.io
+  {{- end }}
 spec:
   project: {{ if $service.clusterWide }}platform{{ else }}services{{ end }}
   source:
@@ -26,6 +28,6 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ $service.namespace | default "prod" }}
-  {{- include "apps.syncPolicy" . | nindent 2 }}
+  {{- include "apps.syncPolicy" (dict "keep" $service.keepsData) | nindent 2 }}
 {{- end }}
 {{- end }}

@@ -31,6 +31,15 @@ migration is not undone by either, so migrations stay compatible with the versio
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring and the third-party parts are in a project of their own.
 
+## What cannot be deleted from here
+
+A mistake in Git must not cost data. `database`, `broker` and `observability` have `keepsData` in `apps/values.yaml`:
+removing them, or their version file, removes the application and leaves everything it had made. The namespaces and the
+definitions of the Gateway API stay as well. A version file that cannot be read stops the whole chart instead of counting
+as "no version".
+
+Any other service is removed by deleting its version file.
+
 ## Looking at it
 
 ```bash
@@ -50,7 +59,17 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 | The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
 | Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `bash argocd/install.sh` applies them |
 
-Deleting the version file of a service removes it.
-
 `check` renders every application as Argo CD will, with the charts at their pinned commits, and holds the result against
 the Kubernetes schemas. The same from a laptop: `bash scripts/render.sh /tmp/rendered`.
+
+Settings that are there for a reason seen in practice:
+
+- `ServerSideApply`: the definitions of the Gateway API are too large for the annotation that a client-side apply writes.
+- The health rule for disks: a disk is made when a Pod first mounts it. The one for the backups is mounted at night, and
+  Argo CD would wait for it before it runs the job that makes the services' logins.
+- The health rule for routes: one route to a service that is not there would keep the whole gateway "Degraded".
+- `ignoreDifferences` of cert-manager: AKS changes its webhook, and Argo CD would call it "OutOfSync" for ever.
+- `retry.refresh`: a repaired version takes over at the next try. Without it Argo CD first uses up the tries of the broken
+  one.
+- `retry.limit`: enough tries for the five minutes one version gets. Once a try has ended, Argo CD never repeats it by
+  itself; at a start of the cluster `await.sh` asks for another.
