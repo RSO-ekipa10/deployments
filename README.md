@@ -18,17 +18,18 @@ There are no secrets here. The repository is public, like the charts it points t
 
 1. A merge in the repository of a service runs its tests and builds the image once.
 2. Its pipeline writes the commit and the image digest into `apps/versions/<service>.yaml` here ("Release tenants 1a2b3c4").
-3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new Pods are ready and runs the
-   smoke test of the chart. The old Pods serve until the new ones are ready.
-4. The workflow `rollout` waits for the result and ends red when the version fails. One try ends after five minutes at the
-   latest.
+3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new
+   Pods are ready and runs the smoke test of the chart. The old Pods serve until the new ones are ready.
+4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
+   tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after five minutes at the latest.
 
-To go back, revert the commit here in a pull request, or run the pipeline of the service with the older commit. A database
-migration is not undone by either, so migrations stay compatible with the version before them.
+To go back by hand: revert the commit here in a pull request, or run the pipeline of the service with the older commit. A
+database migration is not undone by either, so migrations stay compatible with the version before them.
 
 ## Who may do what
 
-- **The release App** writes into this repository and nowhere else. The pipelines of the services use it.
+- **The release App** writes into this repository and nowhere else. The pipelines of the services use it, and `rollout`
+  when it takes a version back. It alone may write to `main` without a pull request.
 - **This repository alone** can log in to the cluster, from `main`, in the environment `production`. The service repositories
   cannot.
 - **People** change things through a pull request whose `check` has passed.

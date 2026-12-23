@@ -1,5 +1,6 @@
-# Follows what a change on main does in the cluster. Argo CD brings it in; this waits for the smoke tests. With the
-# cluster off there is nothing to follow: the next start brings everything in.
+# Follows what a change on main does in the cluster. Argo CD brings it in; this waits for the smoke tests, and when a
+# released version fails it writes the version before it back (ADR-048). With the cluster off there is nothing to follow:
+# the next start brings everything in.
 name: rollout
 run-name: "${{ github.event.head_commit.message }}"
 
@@ -103,6 +104,7 @@ jobs:
             esac
           done
           echo "failed=${failed[*]}" >> "$GITHUB_OUTPUT"
+          # Only a version that has failed is taken back, not one that nothing is known about.
           if ((${#unknown[@]} > 0)); then
             echo "Not known whether it runs: ${unknown[*]}" >> "$GITHUB_STEP_SUMMARY"
             exit 1
@@ -111,15 +113,33 @@ jobs:
             echo "In the cluster: ${SERVICES:-no service has changed}" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Why it failed
+      - name: Token to take a version back
+        id: app
+        if: ${{ !cancelled() && steps.await.outputs.failed != '' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          permission-contents: write
+
+      - name: Take the failed version back
         if: ${{ !cancelled() && steps.await.outputs.failed != '' }}
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           FAILED: ${{ steps.await.outputs.failed }}
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           for name in $FAILED; do
             echo "### $name failed" >> "$GITHUB_STEP_SUMMARY"
             application=$(kubectl get application "$name" --namespace argocd --output json)
             jq -r '.status.operationState | .message, (.syncResult.resources[]? | select(.status == "SyncFailed" or .hookPhase == "Failed") | "- \(.kind)/\(.name): \(.message)")' <<< "$application" \
               | tee -a "$GITHUB_STEP_SUMMARY"
+            # Only what a pipeline has released: a change by a person, or a version taken back already, is for a person.
+            if [[ "$MESSAGE" == "Release $name "* ]]; then
+              revision=$(sed -n 's/^revision: *//p' "apps/versions/$name.yaml")
+              # Argo CD keeps the versions whose smoke test has passed. The one before in Git may be a failed one too.
+              good=$(jq -r --arg failed "$revision" '[.status.history[]?.source.targetRevision | select(. != $failed)] | last // empty' <<< "$application")
+              bash scripts/take-back.sh "$name" "$revision" "$good" | tee -a "$GITHUB_STEP_SUMMARY" || true
+            fi
           done
           exit 1
