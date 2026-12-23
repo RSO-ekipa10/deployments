@@ -36,11 +36,15 @@ Run workflow*:
 | Action | What happens |
 |---|---|
 | `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, waits until the smoke test of every application has passed |
-| `off` | the cluster stops. The disks with the data stay |
+| `off` | one backup of all databases, then the cluster stops. The disks with the data stay |
 | `secrets` | sets the Secrets again after an organization secret has changed, and restarts only the services whose values did |
 | `status` | says whether it runs |
 
-After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.
+Every night it goes off by itself: at 22:17 UTC, and twice more in case GitHub has skipped a run. The repository variable
+`KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) keeps it on until that day. GitHub stops scheduled runs in a repository where
+nothing has happened for 60 days, so before a longer break look at the cluster once more. After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.
+
+A backup that fails does not keep the cluster running, since the disk with the data stays anyway, but the run ends red.
 
 ## Secrets
 
