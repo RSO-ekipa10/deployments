@@ -63,14 +63,18 @@ README of the service lists its keys. They are visible to this repository only.
 One that is not set is skipped. A changed `DATABASE_ENV` restarts nothing: the setup job of the chart runs again and gives
 the roles their new passwords; change the `DATABASE_URL` of the service in the same go.
 
+Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_CLIENT_ID` (Terraform, repository
+`infrastructure`), the variable `PUBLIC_HOST`, and for the release App the variable `RELEASE_APP_CLIENT_ID` and the secret
+`RELEASE_APP_KEY`.
+
 ## Who may do what
 
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it, and `rollout`
   when it takes a version back. It alone may write to `main` without a pull request.
+- **People** change things through a pull request whose `check` has passed.
 - **This repository alone** can log in to the cluster, from `main`, in the environment `production`: with the rights to
   read, start and stop it. The service repositories have no login. Their key of the release App can change any file here,
   though, so whoever can merge into one of them is trusted with the cluster too.
-- **People** change things through a pull request whose `check` has passed.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring and the third-party parts are in a project of their own.
 
@@ -82,6 +86,15 @@ definitions of the Gateway API stay as well. A version file that cannot be read 
 as "no version".
 
 Any other service is removed by deleting its version file.
+
+## The first start
+
+1. The organization secrets and variables above exist, and `infrastructure` is applied.
+2. `PUBLIC_HOST` is `<publicName of apps/values.yaml>.<region of the cluster>.cloudapp.azure.com`. Azure gives the public
+   address of Traefik that name; it stays when the address changes, and the certificate and the Google login need it to.
+3. *cluster > on*. With no version files yet, only Argo CD and the limits of `prod` come up.
+4. Run the pipeline of each service on `main` once. The order does not matter: a service without its database, its broker
+   or its identity provider waits for them.
 
 ## Looking at it
 
