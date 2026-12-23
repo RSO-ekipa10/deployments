@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 30
     environment: production
     permissions:
+      actions: read # is "cluster" running
       contents: read
       id-token: write # OIDC login to Azure
     steps:
@@ -59,10 +60,16 @@ jobs:
 
       - name: Is the cluster on
         id: state
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           state=$(bash scripts/power.sh status)
+          # While everything starts together a good version may be slow, and "cluster" waits for it anyway.
+          switching=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cluster.yml/runs?status=in_progress" \
+            --jq '[.workflow_runs[] | select(.display_title != "Cluster status")] | length')
+          if [[ "$state" == Running && "$switching" != 0 ]]; then state=Changing; fi
           echo "state=$state" >> "$GITHUB_OUTPUT"
-          [[ "$state" == Running ]] || echo "The cluster is $state. The next start brings this in." | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$state" == Running ]] || echo "The cluster is $state. Its start brings this in." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Kubernetes context
         if: steps.state.outputs.state == 'Running'

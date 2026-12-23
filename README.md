@@ -9,7 +9,7 @@ apps/              one Argo CD application per service and third-party part (a s
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
 argocd/            Argo CD itself: installation, settings, the root application
 scripts/           what the workflows do; each runs from a laptop too
-.github/workflows/ check, rollout
+.github/workflows/ check, rollout, cluster
 ```
 
 There are no secrets here. The repository is public, like the charts it points to, so Argo CD needs no login for either.
@@ -23,16 +23,58 @@ There are no secrets here. The repository is public, like the charts it points t
 4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
    tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after five minutes at the latest.
 
+While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in.
+
 To go back by hand: revert the commit here in a pull request, or run the pipeline of the service with the older commit. A
 database migration is not undone by either, so migrations stay compatible with the version before them.
+
+## On and off
+
+A node costs money for every hour it runs, and most of the time nobody uses the application (ADR-070). *Actions > cluster >
+Run workflow*:
+
+| Action | What happens |
+|---|---|
+| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, waits until the smoke test of every application has passed |
+| `off` | one backup of all databases, then the cluster stops. The disks with the data stay |
+| `secrets` | sets the Secrets again after an organization secret has changed, and restarts only the services whose values did |
+| `status` | says whether it runs |
+
+Every night it goes off by itself: at 22:17 UTC, and twice more in case GitHub has skipped a run. The repository variable
+`KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) keeps it on until that day. GitHub stops scheduled runs in a repository where
+nothing has happened for 60 days, so before a longer break look at the cluster once more. After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.
+
+A backup that fails does not keep the cluster running, since the disk with the data stays anyway, but the run ends red.
+
+## Secrets
+
+`cluster` makes a Kubernetes Secret `<service>-env` from each of these organization secrets, lines of `KEY=value`; the
+README of the service lists its keys. They are visible to this repository only.
+
+| Organization secret | Secret | Namespace |
+|---|---|---|
+| `DATABASE_ENV` | `database-env` | `prod` |
+| `IDENTITY_ENV` | `identity-env` | `prod` |
+| `TENANTS_ENV`, `PAYMENTS_ENV`, `PAYMENT_PROVIDER_ENV`, `AUDIT_ENV` | `<service>-env` | `prod` |
+| `MARKETS_ENV`, `TRADING_ENV`, `MARKET_DATA_ENV`, `MARKET_MAKER_ENV` | `<service>-env` | `prod` |
+| `GATEWAY_ENV` | `gateway-env` | `gateway` |
+| `OBSERVABILITY_ENV` | `observability-env` | `monitoring` |
+
+One that is not set is skipped. A changed `DATABASE_ENV` restarts nothing: the setup job of the chart runs again and gives
+the roles their new passwords; change the `DATABASE_URL` of the service in the same go.
+
+Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_CLIENT_ID` (Terraform, repository
+`infrastructure`), the variable `PUBLIC_HOST`, and for the release App the variable `RELEASE_APP_CLIENT_ID` and the secret
+`RELEASE_APP_KEY`.
 
 ## Who may do what
 
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it, and `rollout`
   when it takes a version back. It alone may write to `main` without a pull request.
-- **This repository alone** can log in to the cluster, from `main`, in the environment `production`. The service repositories
-  cannot.
 - **People** change things through a pull request whose `check` has passed.
+- **This repository alone** can log in to the cluster, from `main`, in the environment `production`: with the rights to
+  read, start and stop it. The service repositories have no login. Their key of the release App can change any file here,
+  though, so whoever can merge into one of them is trusted with the cluster too.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring and the third-party parts are in a project of their own.
 
@@ -44,6 +86,15 @@ definitions of the Gateway API stay as well. A version file that cannot be read 
 as "no version".
 
 Any other service is removed by deleting its version file.
+
+## The first start
+
+1. The organization secrets and variables above exist, and `infrastructure` is applied.
+2. `PUBLIC_HOST` is `<publicName of apps/values.yaml>.<region of the cluster>.cloudapp.azure.com`. Azure gives the public
+   address of Traefik that name; it stays when the address changes, and the certificate and the Google login need it to.
+3. *cluster > on*. With no version files yet, only Argo CD and the limits of `prod` come up.
+4. Run the pipeline of each service on `main` once. The order does not matter: a service without its database, its broker
+   or its identity provider waits for them.
 
 ## Looking at it
 

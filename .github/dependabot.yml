@@ -1,0 +1,11 @@
+# Weekly pull requests that move the pinned action SHAs, with their version comments.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"

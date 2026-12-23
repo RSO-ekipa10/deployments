@@ -1,0 +1,168 @@
+# The switch of the cluster. A node costs money while it runs, and nobody uses the application at night (ADR-070).
+#   on        start it, bring Secrets and Argo CD up to date, wait until every service answers
+#   off       back up the databases, stop it; the disks stay
+#   secrets   only the Secrets, after an organization secret has changed
+#   status    say what it is doing
+name: cluster
+run-name: Cluster ${{ inputs.action || 'off (every night)' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [status, "on", "off", secrets]
+        default: status
+  schedule:
+    # Three times, since GitHub drops a scheduled run now and then, most often at a full hour; a cluster that is off stays
+    # off. In winter 23:17, 0:47 and 3:17. The repository variable KEEP_RUNNING_UNTIL (a date, 2027-01-31) skips them.
+    - cron: "17 22 * * *"
+    - cron: "47 23 * * *"
+    - cron: "17 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  # On and off never overlap: the second one waits for the first. Only one can wait, and a newer one takes its place, so
+  # "status" stays out of it.
+  group: ${{ inputs.action == 'status' && format('status-{0}', github.run_id) || 'cluster' }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  ACTION: ${{ inputs.action || 'off' }}
+  RESOURCE_GROUP: rso-rg
+  CLUSTER: rso-cluster
+  HELM_VERSION: v4.3.1
+  KUBECTL_VERSION: v1.35.10 # minor version of the cluster
+
+jobs:
+  cluster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # OIDC login to Azure
+    steps:
+      - name: Not tonight
+        id: keep
+        if: github.event_name == 'schedule' && vars.KEEP_RUNNING_UNTIL != ''
+        env:
+          UNTIL: ${{ vars.KEEP_RUNNING_UNTIL }}
+        run: |
+          [[ "$UNTIL" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+            || { echo "::warning::KEEP_RUNNING_UNTIL is not a date like 2027-01-31: the cluster goes off"; exit 0; }
+          if [[ "$(date +%F)" < "$UNTIL" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::the cluster keeps running: KEEP_RUNNING_UNTIL is $UNTIL"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.keep.outputs.skip != 'true'
+        with:
+          persist-credentials: false
+
+      - name: Azure login (OIDC)
+        if: steps.keep.outputs.skip != 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: State
+        id: state
+        if: steps.keep.outputs.skip != 'true'
+        run: |
+          state=$(bash scripts/power.sh status)
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "The cluster is **$state**." >> "$GITHUB_STEP_SUMMARY"
+          [[ "$ACTION" != secrets || "$state" == Running ]] \
+            || { echo "::error::the cluster is $state: its Secrets are set when it goes on"; exit 1; }
+
+      - name: Start the cluster
+        if: env.ACTION == 'on'
+        run: bash scripts/power.sh on
+
+      - name: Kubernetes context
+        if: env.ACTION == 'on' || env.ACTION == 'secrets' || (env.ACTION == 'off' && steps.state.outputs.state == 'Running')
+        uses: azure/aks-set-context@883bdc8d8d1d0fd87e66cc4ba6f0b618f9eb5281 # v5.0.1
+        with:
+          resource-group: ${{ env.RESOURCE_GROUP }}
+          cluster-name: ${{ env.CLUSTER }}
+
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        if: env.ACTION != 'status' && steps.keep.outputs.skip != 'true'
+        with:
+          version: ${{ env.KUBECTL_VERSION }}
+
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        if: env.ACTION == 'on'
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Secrets of the services
+        # Before Argo CD: a service that starts without its Secret only fails and starts again.
+        if: env.ACTION == 'on' || env.ACTION == 'secrets'
+        env:
+          DATABASE: ${{ secrets.DATABASE_ENV }}
+          IDENTITY: ${{ secrets.IDENTITY_ENV }}
+          TENANTS: ${{ secrets.TENANTS_ENV }}
+          PAYMENT_PROVIDER: ${{ secrets.PAYMENT_PROVIDER_ENV }}
+          PAYMENTS: ${{ secrets.PAYMENTS_ENV }}
+          AUDIT: ${{ secrets.AUDIT_ENV }}
+          MARKETS: ${{ secrets.MARKETS_ENV }}
+          TRADING: ${{ secrets.TRADING_ENV }}
+          MARKET_DATA: ${{ secrets.MARKET_DATA_ENV }}
+          MARKET_MAKER: ${{ secrets.MARKET_MAKER_ENV }}
+          GATEWAY: ${{ secrets.GATEWAY_ENV }}
+          OBSERVABILITY: ${{ secrets.OBSERVABILITY_ENV }}
+        run: |
+          apply() { APP_ENV="${!1}" bash scripts/apply-secret.sh "$2" "$3"; }
+          apply DATABASE database prod
+          apply IDENTITY identity prod
+          apply TENANTS tenants prod
+          apply PAYMENT_PROVIDER payment-provider prod
+          apply PAYMENTS payments prod
+          apply AUDIT audit prod
+          apply MARKETS markets prod
+          apply TRADING trading prod
+          apply MARKET_DATA market-data prod
+          apply MARKET_MAKER market-maker prod
+          apply GATEWAY gateway gateway
+          apply OBSERVABILITY observability monitoring
+
+      - name: Argo CD
+        if: env.ACTION == 'on'
+        run: bash argocd/install.sh
+
+      - name: Every service answers
+        if: env.ACTION == 'on'
+        env:
+          PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
+        run: |
+          bash scripts/await.sh 1500 --all
+          echo "On, and every service answers after $((SECONDS / 60)) more minutes: https://$PUBLIC_HOST" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Back up the databases
+        id: backup
+        # A failed backup does not keep the cluster running: the disk with the data stays. The run ends red.
+        continue-on-error: true
+        if: env.ACTION == 'off' && steps.state.outputs.state == 'Running'
+        run: bash scripts/backup.sh "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+      - name: Stop the cluster
+        # Whatever has failed before it: a cluster that runs on costs money every hour.
+        if: ${{ !cancelled() && env.ACTION == 'off' && steps.keep.outputs.skip != 'true' }}
+        env:
+          BACKUP: ${{ steps.backup.outcome }}
+        run: |
+          bash scripts/power.sh off
+          echo "Off; the disks stay. Backup before it: ${BACKUP:-skipped}." >> "$GITHUB_STEP_SUMMARY"
+          [[ "$BACKUP" != failure ]] || { echo "::error::the cluster is off, but the backup before it has failed"; exit 1; }
