@@ -20,6 +20,21 @@ configs:
         if obj.status.phase == "Lost" then hs.status = "Degraded" end
       end
       return hs
+    # A route whose service is not there answers 500 by itself. By default it makes the whole gateway "Degraded", and the
+    # gateway would wait for the last of the services.
+    resource.customizations.health.gateway.networking.k8s.io_HTTPRoute: |
+      hs = { status = "Progressing", message = "no gateway has taken the route yet" }
+      if obj.status == nil or obj.status.parents == nil then return hs end
+      for _, parent in ipairs(obj.status.parents) do
+        for _, condition in ipairs(parent.conditions or {}) do
+          if condition.type == "Accepted" and condition.status == "True" then
+            hs = { status = "Healthy", message = "" }
+          elseif condition.type == "Accepted" and condition.status == "False" then
+            return { status = "Degraded", message = condition.message }
+          end
+        end
+      end
+      return hs
   params:
     # Two charts rendered at a time, or the start after a stop asks for more memory than the node has.
     reposerver.parallelism.limit: 2

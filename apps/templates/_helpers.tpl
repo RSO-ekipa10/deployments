@@ -1,6 +1,7 @@
 {{/*
 How Argo CD treats an application. selfHeal undoes changes made by hand; it never tries a version again whose sync has
-failed, so the retries have to last as long as one try may take (controller.sync.timeout.seconds).
+failed, so the retries have to last as long as one try may take (controller.sync.timeout.seconds). Takes "ignores", true
+when the application lists fields that others change.
 */}}
 {{- define "apps.syncPolicy" -}}
 syncPolicy:
@@ -9,6 +10,9 @@ syncPolicy:
     selfHeal: true
   syncOptions:
     - ServerSideApply=true
+    {{- if .ignores }}
+    - RespectIgnoreDifferences=true
+    {{- end }}
   retry:
     limit: 10
     # A repaired version takes over at the next try instead of waiting for the last one.

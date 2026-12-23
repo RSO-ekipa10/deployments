@@ -1,0 +1,102 @@
+{{- $gateway := include "apps.version" (dict "root" . "name" "gateway") | fromYaml }}
+# ResourceQuota and LimitRange of prod, before anything runs there.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: limits
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: platform
+  source:
+    repoURL: {{ .Values.repositories }}/infrastructure
+    targetRevision: {{ .Values.platform.limits | quote }}
+    path: cluster
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  {{- include "apps.syncPolicy" . | nindent 2 }}
+{{- if $gateway }}
+---
+# The CRDs of the Gateway API.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway-api
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/kubernetes-sigs/gateway-api
+    targetRevision: {{ .Values.platform.gatewayApi | quote }}
+    path: config/crd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gateway
+  {{- include "apps.syncPolicy" . | nindent 2 }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: platform
+  sources:
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: {{ .Values.platform.certManager | quote }}
+      helm:
+        releaseName: cert-manager
+        valueFiles:
+          - $gateway/helm/cert-manager-values.yaml
+    - repoURL: {{ .Values.repositories }}/gateway
+      targetRevision: {{ $gateway.revision | quote }}
+      ref: gateway
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  # AKS adds two conditions to the webhook, so that it never judges Azure's own namespaces. Compared, they would keep the
+  # application "OutOfSync" for ever.
+  ignoreDifferences:
+    - group: admissionregistration.k8s.io
+      kind: ValidatingWebhookConfiguration
+      name: cert-manager-webhook
+      jqPathExpressions:
+        - .webhooks[].namespaceSelector.matchExpressions[] | select(.key == "control-plane" or .key == "kubernetes.azure.com/managedby")
+  {{- include "apps.syncPolicy" (dict "ignores" true) | nindent 2 }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: platform
+  sources:
+    - repoURL: https://traefik.github.io/charts
+      chart: traefik
+      targetRevision: {{ .Values.platform.traefik | quote }}
+      helm:
+        releaseName: traefik
+        valueFiles:
+          - $gateway/helm/traefik-values.yaml
+        parameters:
+          - name: service.annotations.service\.beta\.kubernetes\.io/azure-dns-label-name
+            value: {{ .Values.publicName | quote }}
+            forceString: true
+    - repoURL: {{ .Values.repositories }}/gateway
+      targetRevision: {{ $gateway.revision | quote }}
+      ref: gateway
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gateway
+  {{- include "apps.syncPolicy" . | nindent 2 }}
+{{- end }}

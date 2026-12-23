@@ -4,8 +4,8 @@ What runs in the cluster of **Chance**, as files. Argo CD in the cluster reads t
 match it: a version that is written here runs a few minutes later, and a change made by hand in the cluster is undone.
 
 ```
-apps/              one Argo CD application per service (a small Helm chart)
-  values.yaml      which services there are
+apps/              one Argo CD application per service and third-party part (a small Helm chart)
+  values.yaml      which services there are, the public name, versions of the third-party parts
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
 argocd/            Argo CD itself: installation, settings, the root application
 scripts/           what the workflows do; each runs from a laptop too
@@ -29,7 +29,7 @@ migration is not undone by either, so migrations stay compatible with the versio
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it.
 - **People** change things through a pull request whose `check` has passed.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
-  chart says. Monitoring is in a project of its own.
+  chart says. Monitoring and the third-party parts are in a project of their own.
 
 ## Looking at it
 
@@ -43,11 +43,14 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 
 ## Changing something
 
-A new service is its name in `apps/values.yaml`, `RELEASE_APP_KEY` visible to its repository and `release: true` in its
-pipeline. Deleting the version file of a service removes it.
+| What | Where |
+|---|---|
+| A new service | its name in `apps/values.yaml`; `RELEASE_APP_KEY` visible to its repository; `release: true` in its pipeline |
+| cert-manager, Traefik, the Gateway API | `platform` in `apps/values.yaml`. Traefik's values are in the repository `gateway`, whose checks render the same version: change both |
+| The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
+| Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `bash argocd/install.sh` applies them |
 
-Argo CD has its version and sha256 in `argocd/install.sh` and its settings in `argocd/values.yaml`; `bash argocd/install.sh`
-applies both to the cluster of the current context.
+Deleting the version file of a service removes it.
 
 `check` renders every application as Argo CD will, with the charts at their pinned commits, and holds the result against
 the Kubernetes schemas. The same from a laptop: `bash scripts/render.sh /tmp/rendered`.

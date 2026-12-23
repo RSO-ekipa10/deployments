@@ -1,0 +1,9 @@
+{{- range list "prod" "gateway" "monitoring" "cert-manager" }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ . }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+{{- end }}
