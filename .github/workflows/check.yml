@@ -37,7 +37,7 @@ jobs:
         run: docker run --rm -v "$PWD":/repo -w /repo "$ACTIONLINT_IMAGE" -color
 
       - name: Scripts (shellcheck)
-        run: shellcheck argocd/*.sh scripts/*.sh
+        run: shellcheck argocd/*.sh scripts/*.sh tests/*.sh
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -48,6 +48,9 @@ jobs:
 
       - name: Feature flags have an owner and are in time
         run: bash scripts/flags.sh "$RUNNER_TEMP/rendered"
+
+      - name: Switching a flag off reaches the service
+        run: bash tests/flags.sh
 
       - name: Kubernetes schemas
         # Kinds of Argo CD, the Gateway API, Traefik and cert-manager have no schema there and are only parsed.

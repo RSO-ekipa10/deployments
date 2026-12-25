@@ -9,6 +9,7 @@ apps/              one Argo CD application per service and third-party part (a s
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
 argocd/            Argo CD itself: installation, settings, the root application
 scripts/           what the workflows do; each runs from a laptop too
+tests/             tries what is only used on a bad day
 .github/workflows/ check, rollout, cluster
 ```
 
