@@ -55,5 +55,12 @@ jobs:
       - name: Kubernetes schemas
         # Kinds of Argo CD, the Gateway API, Traefik and cert-manager have no schema there and are only parsed.
         run: |
-          docker run --rm -v "$RUNNER_TEMP/rendered":/rendered:ro "$KUBECONFORM_IMAGE" \
-            -strict -summary -ignore-missing-schemas -skip CustomResourceDefinition /rendered
+          for pause in 10 30 0; do # GitHub sometimes refuses the schemas for a moment
+            result=$(docker run --rm -v "$RUNNER_TEMP/rendered":/rendered:ro "$KUBECONFORM_IMAGE" \
+              -strict -summary -ignore-missing-schemas -skip CustomResourceDefinition /rendered) \
+              && { echo "$result"; exit 0; }
+            grep -q "failed downloading schema" <<< "$result" || break
+            sleep "$pause"
+          done
+          echo "$result"
+          exit 1
