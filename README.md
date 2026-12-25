@@ -31,6 +31,22 @@ read the reasons in the run before releasing them again. A commit that has worke
 To go back by hand: revert the commit here in a pull request, or run the pipeline of the service with the older commit. A
 database migration is not undone by either, so migrations stay compatible with the version before them.
 
+## Switching a function off
+
+A function that misbehaves can be switched off while everything else goes on (ADR-073). Its flag gets a line in
+`apps/values.yaml`, through a pull request like any change:
+
+```yaml
+  payments:
+    flags:
+      deposits: off                                                      # for everybody
+      withdrawals: { offFor: [0193f1c2-7a4e-7c3b-9d51-2f6a8b0c4e11] }    # for these organizations only
+```
+
+`onFor` is the opposite: on for these organizations and off for everybody else, for a new function that only some should
+see yet. No Pod restarts; the change is in force about two minutes after the merge. Taking the line out goes back to what
+the chart of the service says. Which flags a service has, and what "off" means for each, is in its README.
+
 ## On and off
 
 A node costs money for every hour it runs, and most of the time nobody uses the application (ADR-070). *Actions > cluster >
@@ -136,6 +152,7 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 | A new service | its name in `apps/values.yaml`; `RELEASE_APP_KEY` visible to its repository; `release: true` in its pipeline |
 | cert-manager, Traefik, the Gateway API | `platform` in `apps/values.yaml`. Traefik's values are in the repository `gateway`, whose checks render the same version: change both |
 | A runtime key of a service, without a restart | `settings` of the service in `apps/values.yaml`. By hand in the cluster it would be undone |
+| A feature flag, for everybody or some organizations | `flags` of the service in `apps/values.yaml`, see above |
 | The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
 | Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `rollout` applies them |
 

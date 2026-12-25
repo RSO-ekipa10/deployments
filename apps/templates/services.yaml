@@ -6,6 +6,9 @@
 {{- $text := kindIs "string" $value | ternary $value (toJson $value) }}
 {{- $parameters = append $parameters (dict "name" $key "value" $text "forceString" (kindIs "string" $value)) }}
 {{- end }}
+{{- range $flag, $state := $service.flags }}
+{{- $parameters = concat $parameters (include "apps.flag" (dict "service" $name "flag" $flag "state" $state) | fromYamlArray) }}
+{{- end }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
