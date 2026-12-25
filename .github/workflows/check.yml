@@ -46,6 +46,9 @@ jobs:
       - name: Render every application
         run: bash scripts/render.sh "$RUNNER_TEMP/rendered"
 
+      - name: Feature flags have an owner and are in time
+        run: bash scripts/flags.sh "$RUNNER_TEMP/rendered"
+
       - name: Kubernetes schemas
         # Kinds of Argo CD, the Gateway API, Traefik and cert-manager have no schema there and are only parsed.
         run: |

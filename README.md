@@ -47,6 +47,10 @@ A function that misbehaves can be switched off while everything else goes on (AD
 see yet. No Pod restarts; the change is in force about two minutes after the merge. Taking the line out goes back to what
 the chart of the service says. Which flags a service has, and what "off" means for each, is in its README.
 
+`check` lists all flags with their states and refuses one without a kind or an owner, and a `release` or `experiment` flag
+past its date `expires`; two weeks before, it warns. Such a flag is taken out of the code of its service. When that cannot
+wait, a later date in `settings` (`"flags.<flag>.metadata.expires": "2027-03-31"`) lets the pull request through.
+
 ## On and off
 
 A node costs money for every hour it runs, and most of the time nobody uses the application (ADR-070). *Actions > cluster >
