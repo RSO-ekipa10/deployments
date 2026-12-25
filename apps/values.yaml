@@ -10,9 +10,13 @@ publicName: chance-ekipa10
 #   namespace      default prod
 #   keepsData      its objects are never deleted from here, since a disk would go with them
 #   clusterWide    its chart has cluster roles
-#   settings       values of its chart on top of values-prod.yaml, by their path: "runtime.logLevel": debug. The runtime keys
+#   settings       values of its chart on top of values-prod.yaml, by their path: "runtime.LOG_LEVEL": debug. The runtime keys
 #                  of a service change that way without a restart, since its version stays. A text that looks like a
 #                  number or a boolean needs quotes where the chart wants a text.
+#   flags          its feature flags (ADR-073) where they differ from its chart, in force without a restart too:
+#                    deposits: off                       for everybody
+#                    deposits: { offFor: [<id>, <id>] }  for these organizations only
+#                    deposits: { onFor: [<id>] }         on for these, off for everybody else
 services:
   database: { keepsData: true }
   broker: { keepsData: true }

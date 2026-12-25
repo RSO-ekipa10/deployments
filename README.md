@@ -9,6 +9,7 @@ apps/              one Argo CD application per service and third-party part (a s
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
 argocd/            Argo CD itself: installation, settings, the root application
 scripts/           what the workflows do; each runs from a laptop too
+tests/             tries what is only used on a bad day
 .github/workflows/ check, rollout, cluster
 ```
 
@@ -30,6 +31,26 @@ read the reasons in the run before releasing them again. A commit that has worke
 
 To go back by hand: revert the commit here in a pull request, or run the pipeline of the service with the older commit. A
 database migration is not undone by either, so migrations stay compatible with the version before them.
+
+## Switching a function off
+
+A function that misbehaves can be switched off while everything else goes on (ADR-073). Its flag gets a line in
+`apps/values.yaml`, through a pull request like any change:
+
+```yaml
+  payments:
+    flags:
+      deposits: off                                                      # for everybody
+      withdrawals: { offFor: [0193f1c2-7a4e-7c3b-9d51-2f6a8b0c4e11] }    # for these organizations only
+```
+
+`onFor` is the opposite: on for these organizations and off for everybody else, for a new function that only some should
+see yet. No Pod restarts; the change is in force about two minutes after the merge. Taking the line out goes back to what
+the chart of the service says. Which flags a service has, and what "off" means for each, is in its README.
+
+`check` lists all flags with their states and refuses one without a kind or an owner, and a `release` or `experiment` flag
+past its date `expires`; two weeks before, it warns. Such a flag is taken out of the code of its service. When that cannot
+wait, a later date in `settings` (`"flags.<flag>.metadata.expires": "2027-03-31"`) lets the pull request through.
 
 ## On and off
 
@@ -136,6 +157,7 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 | A new service | its name in `apps/values.yaml`; `RELEASE_APP_KEY` visible to its repository; `release: true` in its pipeline |
 | cert-manager, Traefik, the Gateway API | `platform` in `apps/values.yaml`. Traefik's values are in the repository `gateway`, whose checks render the same version: change both |
 | A runtime key of a service, without a restart | `settings` of the service in `apps/values.yaml`. By hand in the cluster it would be undone |
+| A feature flag, for everybody or some organizations | `flags` of the service in `apps/values.yaml`, see above |
 | The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
 | Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `rollout` applies them |
 
