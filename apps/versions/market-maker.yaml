@@ -1,12 +1,12 @@
 # Written by the pipeline of RSO-ekipa10/market-maker. Reverting the commit brings the version before it back.
-revision: 0c668320eda0b28389118e7fc256e96f72aa6aa0
+revision: ab2387cdf6fda8a66306abcd78847a74b4e1e6a7
 parameters:
   - name: image.repository
     value: docker.io/radov2/market-maker
     forceString: true
   - name: image.tag
-    value: sha-0c668320eda0b28389118e7fc256e96f72aa6aa0
+    value: sha-ab2387cdf6fda8a66306abcd78847a74b4e1e6a7
     forceString: true
   - name: image.digest
-    value: sha256:b3b765c0330e210f4359684bb7ccf9bb799092310f3df5b4427a8ad9345c1254
+    value: sha256:dd651bf47d388134229c5d307e091d7738f974044d55f8de5654bd6ec33a9dbc
     forceString: true
