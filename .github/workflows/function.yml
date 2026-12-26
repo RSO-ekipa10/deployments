@@ -1,0 +1,72 @@
+# Brings the commit in functions/audit-export.yaml to Azure Functions, asks the function from outside and goes back when it
+# does not answer as it should. It runs outside the cluster, so this works while the cluster is off.
+name: function
+run-name: "${{ github.event.head_commit.message || 'The function once more' }}"
+
+on:
+  push:
+    branches: [main]
+    paths: ["functions/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: function
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  function:
+    # Without the login that the repository infrastructure makes, there is no app either.
+    if: vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      actions: read # which run was green last
+      contents: read
+      id-token: write # OIDC login to Azure
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the versions before
+          persist-credentials: false
+
+      - name: Which commit, and which one has worked before
+        id: versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          revision() { sed -n 's/^revision: *//p'; }
+          # The last green run, not the commit before: that one may be the version this one repairs.
+          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/function.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty')
+          before=
+          if [[ -n "$green" ]]; then before=$(git show "$green:functions/audit-export.yaml" | revision); fi
+          {
+            echo "commit=$(revision < functions/audit-export.yaml)"
+            echo "before=$before"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Azure login (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build, deploy, ask
+        env:
+          COMMIT: ${{ steps.versions.outputs.commit }}
+          BEFORE: ${{ steps.versions.outputs.before }}
+          APPLICATION: https://${{ vars.PUBLIC_HOST }}
+        run: bash scripts/function.sh "$COMMIT" "$BEFORE"
