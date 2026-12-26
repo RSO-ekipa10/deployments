@@ -37,8 +37,10 @@ while IFS= read -r application; do
   arguments=()
   if [[ $(jq -r '.chart // empty' <<< "$source") ]]; then
     chart=(--repo "$repository" --version "$revision" "$(jq -r .chart <<< "$source")")
-    lender=$(checkout "$(field '.spec.sources[] | select(.ref) | .repoURL')" "$(field '.spec.sources[] | select(.ref) | .targetRevision')")
-    while IFS= read -r file; do arguments+=(--values "$lender/${file#*/}"); done < <(jq -r '.helm.valueFiles[]?' <<< "$source")
+    if [[ $(field .spec.sources) ]]; then
+      lender=$(checkout "$(field '.spec.sources[] | select(.ref) | .repoURL')" "$(field '.spec.sources[] | select(.ref) | .targetRevision')")
+      while IFS= read -r file; do arguments+=(--values "$lender/${file#*/}"); done < <(jq -r '.helm.valueFiles[]?' <<< "$source")
+    fi
   else
     folder=$(checkout "$repository" "$revision")/$(jq -r .path <<< "$source")
     chart=("$folder")
@@ -49,6 +51,7 @@ while IFS= read -r application; do
     fi
     while IFS= read -r file; do arguments+=(--values "$folder/$file"); done < <(jq -r '.helm.valueFiles[]?' <<< "$source")
   fi
+  if jq -e .helm.valuesObject <<< "$source" > "$work/values.json"; then arguments+=(--values "$work/values.json"); fi
   while IFS= read -r flag && IFS= read -r parameter; do
     # Helm splits a value at a comma.
     arguments+=("$flag" "${parameter//,/\\,}")

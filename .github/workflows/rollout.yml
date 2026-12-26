@@ -52,9 +52,9 @@ jobs:
           platform=
           if ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- apps/values.yaml apps/templates; then
             services=$(find apps/versions -name '*.yaml' | sed 's|.*/\(.*\)\.yaml$|\1|' | sort | tr '\n' ' ')
-            platform=limits
+            platform="limits argo-rollouts"
           fi
-          if [[ " $services " == *" gateway "* ]]; then platform="limits gateway-api cert-manager traefik"; fi
+          if [[ " $services " == *" gateway "* ]]; then platform="$platform gateway-api cert-manager traefik"; fi
           {
             echo "services=$services"
             echo "platform=$platform"

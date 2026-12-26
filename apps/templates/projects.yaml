@@ -42,6 +42,7 @@ spec:
     - https://github.com/kubernetes-sigs/gateway-api
     - https://charts.jetstack.io
     - https://traefik.github.io/charts
+    - https://argoproj.github.io/argo-helm
   destinations:
     - server: https://kubernetes.default.svc
       namespace: prod
@@ -51,6 +52,8 @@ spec:
       namespace: monitoring
     - server: https://kubernetes.default.svc
       namespace: cert-manager
+    - server: https://kubernetes.default.svc
+      namespace: argo-rollouts
     # Leader election of cert-manager.
     - server: https://kubernetes.default.svc
       namespace: kube-system

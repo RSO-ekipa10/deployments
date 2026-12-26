@@ -1,4 +1,4 @@
-{{- range list "prod" "gateway" "monitoring" "cert-manager" }}
+{{- range list "prod" "gateway" "monitoring" "cert-manager" "argo-rollouts" }}
 ---
 apiVersion: v1
 kind: Namespace

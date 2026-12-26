@@ -17,6 +17,38 @@ spec:
     server: https://kubernetes.default.svc
     namespace: prod
   {{- include "apps.syncPolicy" (dict "keep" false) | nindent 2 }}
+---
+# Gives a new version its users once the smoke test has passed beside the old one (ADR-074). What it made stays when it
+# goes: without its definitions every Rollout would be deleted, and the services with them.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-rollouts
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: platform
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    targetRevision: {{ .Values.platform.argoRollouts | quote }}
+    helm:
+      releaseName: argo-rollouts
+      valuesObject:
+        controller:
+          # While it is away the services run on, only no new version gets its users.
+          replicas: 1
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 256Mi }
+        # Rights to share the traffic out through an ingress or a mesh, and for people without cluster admin.
+        providerRBAC: { enabled: false }
+        createClusterAggregateRoles: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-rollouts
+  {{- include "apps.syncPolicy" (dict "keep" true) | nindent 2 }}
 {{- if $gateway }}
 ---
 # The CRDs of the Gateway API. Deleting them would delete every route and the gateway with them.

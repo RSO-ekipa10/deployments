@@ -40,5 +40,6 @@ platform:
   gatewayApi: c0836133e24073fcdcdbb1713aba3cc73a89d0b5
   certManager: v1.21.3
   traefik: 42.3.1
+  argoRollouts: 2.44.2
   # A commit of the repository infrastructure, folder cluster.
   limits: ce1d6454e0b7a78fa7149e49c81772da07cc2fb2
