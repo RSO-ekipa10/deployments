@@ -195,6 +195,7 @@ Settings that are there for a reason seen in practice:
   Argo CD would wait for it before it runs the job that makes the services' logins.
 - The health rule for routes: one route to a service that is not there would keep the whole gateway "Degraded".
 - The health rule for CronJobs: a failed nightly backup would block every new version of the database, the repair too.
+- The health rule for ScaledObjects: while KEDA cannot read the backlog, a good version of audit would be taken back.
 - `ignoreDifferences` of cert-manager: AKS changes its webhook, and Argo CD would call it "OutOfSync" for ever.
 - `retry.limit`: enough tries for the seven minutes one version gets. Once a try has ended, Argo CD never repeats it by
   itself; at a start of the cluster `await.sh` asks for another. The tries keep the version they began with, so `rollout`
