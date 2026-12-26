@@ -55,8 +55,13 @@ jobs:
       - name: The automatic stop comes when it should
         run: bash tests/stop-later.sh
 
+      - name: Every new version is tried before it gets users
+        run: |
+          bash tests/blue-green.sh
+          bash scripts/blue-green.sh "$RUNNER_TEMP/rendered"
+
       - name: Kubernetes schemas
-        # Kinds of Argo CD, the Gateway API, Traefik and cert-manager have no schema there and are only parsed.
+        # Kinds of Argo CD, Argo Rollouts, the Gateway API, Traefik and cert-manager have no schema there and are only parsed.
         run: |
           for pause in 10 30 0; do # GitHub sometimes refuses the schemas for a moment
             result=$(docker run --rm -v "$RUNNER_TEMP/rendered":/rendered:ro "$KUBECONFORM_IMAGE" \

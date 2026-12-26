@@ -37,6 +37,12 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ $service.namespace | default "prod" }}
-  {{- include "apps.syncPolicy" (dict "keep" $service.keepsData) | nindent 2 }}
+  # Argo Rollouts writes here which version has the users. A selector is applied as a whole, so without this every sync
+  # takes the hash out again: the old and the new version both get users, and the next one is not even tried first.
+  ignoreDifferences:
+    - kind: Service
+      jsonPointers:
+        - /spec/selector/rollouts-pod-template-hash
+  {{- include "apps.syncPolicy" (dict "keep" $service.keepsData "ignores" true) | nindent 2 }}
 {{- end }}
 {{- end }}

@@ -11,6 +11,8 @@ syncPolicy:
     selfHeal: true
   syncOptions:
     - ServerSideApply=true
+    # What a chart no longer has goes after the new is ready, else a Deployment that becomes a Rollout leaves a gap.
+    - PruneLast=true
     {{- if .ignores }}
     - RespectIgnoreDifferences=true
     {{- end }}
