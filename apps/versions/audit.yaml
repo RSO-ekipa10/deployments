@@ -1,14 +1,14 @@
 # Written by the pipeline of RSO-ekipa10/audit. Reverting the commit brings the version before it back.
-revision: 3ed600d5e80e8fa1bbc9ebf8fb6b8bdbe65c4f25
+revision: 0ae116f88adb9d40fab7fd0e65b063d39c9c18e0
 parameters:
   - name: image.repository
     value: docker.io/radov2/audit
     forceString: true
   - name: image.tag
-    value: sha-3ed600d5e80e8fa1bbc9ebf8fb6b8bdbe65c4f25
+    value: sha-0ae116f88adb9d40fab7fd0e65b063d39c9c18e0
     forceString: true
   - name: image.digest
-    value: sha256:fdf531cf44bfe75617585a61fedf2eac63647349156be6e9a6a2e5e48a86769f
+    value: sha256:57d83574cf91f1beba669104af914171259c6e436e274c1bf92b1aa18edd1ff4
     forceString: true
   - name: env.AUTH_ISSUER
     value: https://chance-ekipa10.denmarkeast.cloudapp.azure.com/realms/chance
