@@ -6,6 +6,9 @@
 {{- $text := kindIs "string" $value | ternary $value (toJson $value) }}
 {{- $parameters = append $parameters (dict "name" $key "value" $text "forceString" (kindIs "string" $value)) }}
 {{- end }}
+{{- if $service.canary }}
+{{- $parameters = append $parameters (dict "name" "canary.enabled" "value" "true") }}
+{{- end }}
 {{- range $flag, $state := $service.flags }}
 {{- $parameters = concat $parameters (include "apps.flag" (dict "service" $name "flag" $flag "state" $state) | fromYamlArray) }}
 {{- end }}
@@ -37,6 +40,6 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ $service.namespace | default "prod" }}
-  {{- include "apps.syncPolicy" (dict "keep" $service.keepsData) | nindent 2 }}
+  {{- include "apps.syncPolicy" (dict "keep" $service.keepsData "canary" $service.canary) | nindent 2 }}
 {{- end }}
 {{- end }}
