@@ -8,9 +8,10 @@ apps/              one Argo CD application per service and third-party part (a s
   values.yaml      which services there are, the public name, versions of the third-party parts
   versions/        <service>.yaml: the commit and the image that run; written by the pipeline of the service
 argocd/            Argo CD itself: installation, settings, the root application
+functions/         what runs outside the cluster, on Azure Functions: the commit of the audit export
 scripts/           what the workflows do; each runs from a laptop too
 tests/             tries what is only used on a bad day
-.github/workflows/ check, rollout, cluster
+.github/workflows/ check, rollout, cluster, function
 ```
 
 There are no secrets here. The repository is public, like the charts it points to, so Argo CD needs no login for either.
@@ -53,6 +54,18 @@ kubectl logs -n prod deploy/web-canary -c judge     # while it runs, and after i
 
 Not for what runs as one Pod on purpose: `identity`, `payment-provider`, `market-maker`, `broker` and `database`. For a minute a
 service has two versions running, which both work through events and jobs. A rolling update has that too, only shorter.
+
+## The function outside the cluster
+
+The export of the audit log runs on Azure Functions, so Argo CD does not know it. `functions/audit-export.yaml` names the
+commit of the repository `audit-export`; a pull request moves it to a newer one. After the merge the workflow `function`
+builds that commit, deploys it to the app `chance-audit-export` and asks it from outside: without a token the function has
+to refuse, and the page of the application has to be allowed to call it. When that fails, the commit of the last green run
+is deployed again and the run ends red; then put the line back too.
+
+None of this needs the cluster. While that is off the function answers as well, but has no log to export. The app itself,
+its rights and its capacity come from Terraform (`envs/prod/functions.tf` in `infrastructure`), which has to be applied
+before the first run. From a laptop: `APPLICATION=https://<public host> bash scripts/function.sh <commit>`.
 
 ## Switching a function off
 
@@ -132,8 +145,8 @@ Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_
 - **The release App** writes into this repository and nowhere else. The pipelines of the services use it, and `rollout`
   when it takes a version back. It alone may write to `main` without a pull request.
 - **People** change things through a pull request whose `check` has passed.
-- **This repository alone** can log in to Azure, from `main`, in the environment `production`. In Azure it may only read,
-  start and stop the cluster, but the access it reads makes it administrator inside the cluster, the Secrets included. The
+- **This repository alone** can log in to Azure, from `main`, in the environment `production`. In Azure it may read, start
+  and stop the cluster and bring code to the function app, nothing else, but the access it reads makes it administrator inside the cluster, the Secrets included. The
   service repositories have no login. Their key of the release App can change any file here, though, so whoever can merge
   into one of them is trusted with the cluster too.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
@@ -183,6 +196,7 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 | A runtime key of a service, without a restart | `settings` of the service in `apps/values.yaml`. By hand in the cluster it would be undone |
 | A feature flag, for everybody or some organizations | `flags` of the service in `apps/values.yaml`, see above |
 | Where a service sends its traces | `settings: *traces` in `apps/values.yaml` is Tempo in the namespace `monitoring`. The Pods are replaced once |
+| The version of the audit export | `revision` in `functions/audit-export.yaml` |
 | The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
 | Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `rollout` applies them |
 

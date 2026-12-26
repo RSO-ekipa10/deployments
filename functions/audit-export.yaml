@@ -1,0 +1,3 @@
+# The commit of main of RSO-ekipa10/audit-export that runs as the function app chance-audit-export. The workflow "function"
+# brings a new one there; when it fails, the one before runs on and the line here is to be put back.
+revision: ce08a65e6742c79fdd2355f41a258db41efcf764
