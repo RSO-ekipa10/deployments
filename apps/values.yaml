@@ -37,7 +37,9 @@ services:
   market-data: {}
   market-maker: {}
   gateway: { namespace: gateway }
-  web: { canary: true }
+  # The address of the audit export, which Terraform makes (envs/prod/functions.tf in infrastructure); without it the page
+  # offers no export.
+  web: { canary: true, settings: { "config.auditExportUrl": https://chance-audit-export.azurewebsites.net/api/audit-export } }
 
 # Third-party parts, and the limits of the namespace prod. cert-manager and Traefik take their values from the gateway's
 # repository, at the commit in versions/gateway.yaml, and come and go with it.
