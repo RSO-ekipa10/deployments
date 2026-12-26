@@ -17,6 +17,17 @@ get() {
   echo "The cluster gives no answer about $1, so nothing is taken back." | say >&2
   return 1
 }
+# A canary that has failed stays until the next sync. Argo CD says only that its time was over; its judge knows why.
+canary() {
+  local namespace
+  namespace=$(jq -r '.spec.destination.namespace' <<< "$2")
+  kubectl get deployment "$1-canary" --namespace "$namespace" > /dev/null 2>&1 || return 0
+  echo "The canary has failed, so the version before still has all users. Its judge:"
+  echo '```'
+  kubectl logs "deployment/$1-canary" --namespace "$namespace" --container judge --tail=8 2>&1 | cut -c1-300
+  kubectl get pods --namespace "$namespace" --selector "app.kubernetes.io/instance=$1,track=canary" --no-headers
+  echo '```'
+}
 # The versions whose sync has passed, the smoke test included, the newest last. Argo CD keeps ten.
 passed='.status.history[]? | if .sources then (.sources[] | select(.ref) | .targetRevision) else .source.targetRevision end'
 
@@ -27,6 +38,8 @@ for failed in "$@"; do
   jq -r '.status | (.operationState.message // empty),
     (.operationState.syncResult.resources[]? | select(.status == "SyncFailed" or .hookPhase == "Failed") | "- \(.kind)/\(.name): \(.message)"),
     (.conditions[]? | select(.type | endswith("Error")) | "- \(.message)")' <<< "$application" | cut -c1-600 | say
+  # Only an explanation: without it the version is taken back all the same.
+  canary "$name" "$application" | say || true
   # The values of these two are in the repository gateway and come with its version.
   service=$name
   case $name in traefik | cert-manager) service=gateway ;; esac
