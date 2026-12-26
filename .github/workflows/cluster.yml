@@ -167,7 +167,7 @@ jobs:
       - name: The restarted services answer
         # A wrong value shows only now: the Pod with the old one is gone, or the new one never gets ready.
         if: env.ACTION == 'secrets'
-        run: bash scripts/await.sh 720 --all
+        run: bash scripts/await.sh 900 --all
 
       - name: Token to take versions back
         id: app
@@ -190,7 +190,7 @@ jobs:
           git checkout --quiet FETCH_HEAD
           read -ra failed <<< "$FAILED"
           bash scripts/after-failure.sh "${failed[@]}"
-          bash scripts/await.sh 720 --all
+          bash scripts/await.sh 900 --all
           echo "On, with the versions before." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Back up the databases

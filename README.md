@@ -22,7 +22,7 @@ There are no secrets here. The repository is public, like the charts it points t
 3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new
    Pods are ready and runs the smoke test of the chart. The old Pods serve until the new ones are ready.
 4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
-   tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after five minutes at the latest; a newer
+   tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after seven minutes at the latest; a newer
    version waits for that end.
 
 While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in, and `cluster`
@@ -174,9 +174,9 @@ Settings that are there for a reason seen in practice:
 - The health rule for routes: one route to a service that is not there would keep the whole gateway "Degraded".
 - The health rule for CronJobs: a failed nightly backup would block every new version of the database, the repair too.
 - `ignoreDifferences` of cert-manager: AKS changes its webhook, and Argo CD would call it "OutOfSync" for ever.
-- `retry.limit`: enough tries for the five minutes one version gets. Once a try has ended, Argo CD never repeats it by
+- `retry.limit`: enough tries for the seven minutes one version gets. Once a try has ended, Argo CD never repeats it by
   itself; at a start of the cluster `await.sh` asks for another. The tries keep the version they began with, so `rollout`
-  waits twelve minutes, longer than two of them.
+  waits fifteen minutes, longer than two of them.
 - A version that changes only its smoke test looks "Synced" to Argo CD, so nothing would run. `await.sh` asks for a sync
   then.
 
