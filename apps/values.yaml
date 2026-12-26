@@ -22,7 +22,7 @@ services:
   broker: { keepsData: true }
   identity: {}
   observability: { namespace: monitoring, keepsData: true, clusterWide: true }
-  tenants: {}
+  tenants: { flags: { share-links: { onFor: [01a2b1dc-dcfd-70aa-9f46-53f18eceeb12] } } }
   payment-provider: {}
   payments: {}
   audit: {}
