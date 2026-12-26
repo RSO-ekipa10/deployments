@@ -21,10 +21,14 @@ if [[ -z "$chart" ]]; then
   chart=$work/payments/helm
 fi
 
+# Without what is switched right now: the pull request that pauses deposits has to pass this too.
+cp -r "$root/apps" "$work/apps"
+yq -i 'del(.services[].flags)' "$work/apps/values.yaml"
+
 # The flags of payments in apps/values.yaml, as YAML.
 apps() {
   echo "{ services: { payments: { flags: $1 } } }" > "$work/values.yaml"
-  helm template apps "$root/apps" --namespace argocd --values "$work/values.yaml" 2> "$work/error"
+  helm template apps "$work/apps" --namespace argocd --values "$work/values.yaml" 2> "$work/error"
 }
 
 # The file flags.json that payments then reads.
