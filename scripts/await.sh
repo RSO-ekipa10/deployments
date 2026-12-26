@@ -30,7 +30,8 @@ report() { if [[ -n "${AWAIT_FAILED:-}" ]]; then echo "$1" >> "$AWAIT_FAILED"; f
 # only. The last operation may also be a repair of single objects, which proves nothing and fails without a new version.
 # shellcheck disable=SC2016 # the names with $ are jq's
 state_of='
-  def sources: if .sources then .sources else [.source] end;
+  # In its copies Argo CD leaves out what is false or empty, for example "forceString" of a setting that is no text.
+  def sources: [if .sources then .sources[] else .source end | del(.. | select(. == false or . == ""))];
   def revisions: [sources[] | .targetRevision?];
   # A Git server or a registry that does not answer says nothing about the version. Whole phrases: a broken chart may
   # well be about "timeoutSeconds" or "maxUnavailable".
