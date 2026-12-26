@@ -24,9 +24,7 @@ services:
   observability: { namespace: monitoring, keepsData: true, clusterWide: true }
   tenants: {}
   payment-provider: {}
-  payments:
-    flags:
-      deposits: off
+  payments: {}
   audit: {}
   markets: {}
   trading: {}
