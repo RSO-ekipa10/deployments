@@ -1,14 +1,14 @@
 # Written by the pipeline of RSO-ekipa10/web. Reverting the commit brings the version before it back.
-revision: 0b1198ebe205d0e5756671b346f8d5dcb296f2ac
+revision: d08b478cc8cb8df39813b432b277169abcb3cfbc
 parameters:
   - name: image.repository
     value: docker.io/radov2/web
     forceString: true
   - name: image.tag
-    value: sha-0b1198ebe205d0e5756671b346f8d5dcb296f2ac
+    value: sha-d08b478cc8cb8df39813b432b277169abcb3cfbc
     forceString: true
   - name: image.digest
-    value: sha256:157cc4f0a74efbf46aee927a3ed41e73c9ff1c939a112c0a5797152b8147370a
+    value: sha256:8cddfee23ef85682190793164157a575126975754603388a29e4cab7a1cd7fbf
     forceString: true
   - name: config.issuer
     value: https://chance-ekipa10.denmarkeast.cloudapp.azure.com/realms/chance
