@@ -2,7 +2,7 @@
 How Argo CD treats an application. selfHeal undoes changes made by hand; it never tries a version again whose sync has
 failed, so the retries have to last as long as one try may take (controller.sync.timeout.seconds). A newer version waits
 for the end of that try. Takes "keep", true for an application whose objects must survive a mistake in this repository,
-and "ignores", true when the application lists fields that others change.
+"ignores", true when the application lists fields that others change, and "canary".
 */}}
 {{- define "apps.syncPolicy" -}}
 syncPolicy:
@@ -19,7 +19,9 @@ syncPolicy:
     - Delete=false
     {{- end }}
   retry:
-    limit: 10
+    {{- /* A canary that fails takes over two minutes. Two of them fit into one try; cut off by its end, the last one would be
+    removed, and with it the reason. Not only one, because in a new cluster the database may come later. */}}
+    limit: {{ ternary 1 10 (.canary | default false) }}
     backoff:
       duration: 10s
       factor: 2

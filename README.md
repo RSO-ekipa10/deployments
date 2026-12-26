@@ -20,9 +20,10 @@ There are no secrets here. The repository is public, like the charts it points t
 1. A merge in the repository of a service runs its tests and builds the image once.
 2. Its pipeline writes the commit and the image digest into `apps/versions/<service>.yaml` here ("Release tenants 1a2b3c4").
 3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new
-   Pods are ready and runs the smoke test of the chart. The old Pods serve until the new ones are ready.
+   Pods are ready and runs the smoke test of the chart. The old Pods serve until the new ones are ready. A service with
+   `canary: true` goes through a [canary](#an-update-begins-with-a-canary) before that.
 4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
-   tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after five minutes at the latest; a newer
+   tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after seven minutes at the latest; a newer
    version waits for that end.
 
 While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in, and `cluster`
@@ -31,6 +32,27 @@ read the reasons in the run before releasing them again. A commit that has worke
 
 To go back by hand: revert the commit here in a pull request, or run the pipeline of the service with the older commit. A
 database migration is not undone by either, so migrations stay compatible with the version before them.
+
+## An update begins with a canary
+
+`web`, `tenants` and `audit` (`canary: true` in `apps/values.yaml`, ADR-075) get a new version in two steps, inside one
+sync of Argo CD and with nothing but Kubernetes' own means:
+
+1. One Pod of the new version starts in a Deployment of its own, `<service>-canary`. Its labels are those the Service selects, so
+   the Service sends it a share of the real requests: half of them beside one old Pod, a third beside two.
+2. A second container in that Pod, the judge, runs the smoke test against it again and again, and for an API also counts its
+   answers with 5xx. Kubernetes sends requests only to a Pod whose containers are all ready, and the judge is ready only while
+   all is well. So a version that fails the smoke test never gets a user, and one that fails later loses them within seconds.
+3. After a minute without a fault the Deployment `<service>` gets the new version, by a rolling update, and the canary goes.
+   Otherwise the Deployment is not touched, the sync fails, and `rollout` shows what the judge has said and takes the version
+   back in Git.
+
+```bash
+kubectl logs -n prod deploy/web-canary -c judge     # while it runs, and after it has failed
+```
+
+Not for what runs as one Pod on purpose: `identity`, `payment-provider`, `market-maker`, `broker` and `database`. For a minute a
+service has two versions running, which both work through events and jobs. A rolling update has that too, only shorter.
 
 ## Switching a function off
 
@@ -173,10 +195,11 @@ Settings that are there for a reason seen in practice:
   Argo CD would wait for it before it runs the job that makes the services' logins.
 - The health rule for routes: one route to a service that is not there would keep the whole gateway "Degraded".
 - The health rule for CronJobs: a failed nightly backup would block every new version of the database, the repair too.
+- The health rule for ScaledObjects: while KEDA cannot read the backlog, a good version of audit would be taken back.
 - `ignoreDifferences` of cert-manager: AKS changes its webhook, and Argo CD would call it "OutOfSync" for ever.
-- `retry.limit`: enough tries for the five minutes one version gets. Once a try has ended, Argo CD never repeats it by
+- `retry.limit`: enough tries for the seven minutes one version gets. Once a try has ended, Argo CD never repeats it by
   itself; at a start of the cluster `await.sh` asks for another. The tries keep the version they began with, so `rollout`
-  waits twelve minutes, longer than two of them.
+  waits fifteen minutes, longer than two of them.
 - A version that changes only its smoke test looks "Synced" to Argo CD, so nothing would run. `await.sh` asks for a sync
   then.
 

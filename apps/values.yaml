@@ -10,6 +10,8 @@ publicName: chance-ekipa10
 #   namespace      default prod
 #   keepsData      its objects are never deleted from here, since a disk would go with them
 #   clusterWide    its chart has cluster roles
+#   canary         an update begins with one Pod of the new version that gets a share of the requests (ADR-075), for a service
+#                  whose chart has one. Not for what runs as one Pod on purpose.
 #   settings       values of its chart on top of values-prod.yaml, by their path: "runtime.LOG_LEVEL": debug. The runtime keys
 #                  of a service change that way without a restart, since its version stays. A text that looks like a
 #                  number or a boolean needs quotes where the chart wants a text.
@@ -22,16 +24,16 @@ services:
   broker: { keepsData: true }
   identity: {}
   observability: { namespace: monitoring, keepsData: true, clusterWide: true }
-  tenants: { flags: { share-links: on } }
+  tenants: { canary: true, flags: { share-links: on } }
   payment-provider: {}
   payments: {}
-  audit: {}
+  audit: { canary: true }
   markets: {}
   trading: {}
   market-data: {}
   market-maker: {}
   gateway: { namespace: gateway }
-  web: {}
+  web: { canary: true }
 
 # Third-party parts, and the limits of the namespace prod. cert-manager and Traefik take their values from the gateway's
 # repository, at the commit in versions/gateway.yaml, and come and go with it.

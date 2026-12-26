@@ -43,12 +43,22 @@ configs:
         hs.message = "the last scheduled run has not succeeded"
       end
       return hs
+    # By default a ScaledObject is "Degraded" as soon as KEDA cannot read the backlog, for example while the broker starts. The
+    # Pods run all the same, and a good version of audit would be taken back for it.
+    resource.customizations.health.keda.sh_ScaledObject: |
+      hs = { status = "Healthy", message = "" }
+      if obj.status == nil or obj.status.conditions == nil then return hs end
+      for _, condition in ipairs(obj.status.conditions) do
+        if condition.type == "Ready" and condition.status == "False" then hs.message = condition.message or "" end
+      end
+      return hs
   params:
     # Two charts rendered at a time, or the start after a stop asks for more memory than the node has.
     reposerver.parallelism.limit: 2
     # A version that never gets ready (an image that is not there, a Pod that keeps failing) ends its try after this
-    # long. The old Pods serve meanwhile, but nothing newer is brought in before the try has ended.
-    controller.sync.timeout.seconds: 300
+    # long. The old Pods serve meanwhile, but nothing newer is brought in before the try has ended. Two canaries of
+    # 130 s fit in, and the update after the second.
+    controller.sync.timeout.seconds: 420
 
 controller:
   resources:

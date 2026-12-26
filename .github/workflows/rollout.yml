@@ -122,7 +122,7 @@ jobs:
           # Longer than two tries of Argo CD (argocd/values.yaml): when a broken version is there already, this one waits
           # for the end of its try. All of them are brought in at the same time, so they share the time.
           for name in apps $SERVICES $PLATFORM; do
-            left=$((720 - SECONDS))
+            left=$((900 - SECONDS))
             code=0
             bash scripts/await.sh "$((left > 60 ? left : 60))" "$name" || code=$?
             if ((code > 1)); then
