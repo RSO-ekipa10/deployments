@@ -52,6 +52,9 @@ jobs:
       - name: Switching a flag off reaches the service
         run: bash tests/flags.sh
 
+      - name: The automatic stop comes when it should
+        run: bash tests/stop-later.sh
+
       - name: Kubernetes schemas
         # Kinds of Argo CD, the Gateway API, Traefik and cert-manager have no schema there and are only parsed.
         run: |
