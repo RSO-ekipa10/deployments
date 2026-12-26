@@ -36,7 +36,7 @@ database migration is not undone by either, so migrations stay compatible with t
 
 ## An update begins with a canary
 
-`web`, `tenants` and `audit` (`canary: true` in `apps/values.yaml`, ADR-075) get a new version in two steps, inside one
+`web`, `tenants`, `payments` and `audit` (`canary: true` in `apps/values.yaml`, ADR-075) get a new version in two steps, inside one
 sync of Argo CD and with nothing but Kubernetes' own means:
 
 1. One Pod of the new version starts in a Deployment of its own, `<service>-canary`. Its labels are those the Service selects, so
