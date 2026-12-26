@@ -30,7 +30,7 @@ services:
   observability: { namespace: monitoring, keepsData: true, clusterWide: true }
   tenants: { canary: true, settings: *traces, flags: { share-links: on } }
   payment-provider: { settings: *traces }
-  payments: { settings: { <<: *traces, "runtime.FORCE_PAYOUT_FAILURE": "true" } }
+  payments: { settings: *traces }
   audit: { canary: true, settings: *traces }
   markets: {}
   trading: {}
