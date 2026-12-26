@@ -25,9 +25,7 @@ services:
   tenants: {}
   payment-provider: {}
   payments: {}
-  # For the demonstration of scaling only. One Pod records hundreds of events a second; with the limit about 55, and then the
-  # rest waits. Back to "audit: {}" before KEDA leaves the cluster.
-  audit: { settings: { "keda.enabled": true, "resources.limits.cpu": 75m } }
+  audit: {}
   markets: {}
   trading: {}
   market-data: {}
