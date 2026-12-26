@@ -31,14 +31,16 @@ apps() {
   helm template apps "$work/apps" --namespace argocd --values "$work/values.yaml" 2> "$work/error"
 }
 
-# The file flags.json that payments then reads.
+# The file flags.json that payments then reads. The canary has a copy of its own: should the two differ, both come out here
+# and no expectation fits.
 flags() {
   local arguments=()
-  while IFS= read -r parameter; do arguments+=(--set-string "$parameter"); done < <(apps "$1" |
+  while IFS= read -r how && IFS= read -r parameter; do arguments+=("$how" "$parameter"); done < <(apps "$1" |
     yq ea -o json -I 0 'select(.kind == "Application" and .metadata.name == "payments")' |
-    jq -r '.spec.source.helm.parameters[] | .name + "=" + .value')
+    jq -r '.spec.source.helm.parameters[] | (if .forceString then "--set-string" else "--set" end), .name + "=" + .value')
   helm template payments "$chart" --values "$chart/values-prod.yaml" "${arguments[@]}" |
-    yq ea -o json -I 0 'select(.kind == "ConfigMap" and .data["flags.json"] != null)' | jq '.data["flags.json"] | fromjson | .flags'
+    yq ea -o json -I 0 'select(.kind == "ConfigMap" and .data["flags.json"] != null)' |
+    jq -s 'map(.data["flags.json"] | fromjson | .flags) | unique[]'
 }
 
 expect() {
