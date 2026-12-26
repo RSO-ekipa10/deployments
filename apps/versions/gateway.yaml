@@ -1,5 +1,5 @@
 # Written by the pipeline of RSO-ekipa10/gateway. Reverting the commit brings the version before it back.
-revision: f88f65bedb14b6401c9ef3cc956af29e63d0fef9
+revision: bfffadc80ae283f940afac93ad1eccce264b4b84
 parameters:
   - name: hostname
     value: chance-ekipa10.denmarkeast.cloudapp.azure.com
