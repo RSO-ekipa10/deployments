@@ -182,6 +182,7 @@ Argo CD's page is then at <https://localhost:8443>, user `admin`; the password i
 | cert-manager, Traefik, the Gateway API | `platform` in `apps/values.yaml`. Traefik's values are in the repository `gateway`, whose checks render the same version: change both |
 | A runtime key of a service, without a restart | `settings` of the service in `apps/values.yaml`. By hand in the cluster it would be undone |
 | A feature flag, for everybody or some organizations | `flags` of the service in `apps/values.yaml`, see above |
+| Where a service sends its traces | `settings: *traces` in `apps/values.yaml` is Tempo in the namespace `monitoring`. The Pods are replaced once |
 | The limits of `prod` | the repository `infrastructure`, then its new commit in `platform.limits` |
 | Argo CD | version and sha256 in `argocd/install.sh`, settings in `argocd/values.yaml`; `rollout` applies them |
 

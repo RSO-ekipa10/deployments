@@ -5,6 +5,10 @@ repositories: https://github.com/RSO-ekipa10
 # name is the organization variable PUBLIC_HOST. It stays the same when the address behind it changes.
 publicName: chance-ekipa10
 
+# Where the services send their traces: Tempo in the repository observability. While it is away they work on and drop them.
+# markets, trading, market-data and market-maker need a rule in their NetworkPolicy before they can send any.
+traces: &traces { "tracing.endpoint": http://tempo.monitoring:4318 }
+
 # A service runs once versions/<service>.yaml exists; its pipeline writes that file. Deleting the file removes the
 # service. Settings:
 #   namespace      default prod
@@ -24,10 +28,10 @@ services:
   broker: { keepsData: true }
   identity: {}
   observability: { namespace: monitoring, keepsData: true, clusterWide: true }
-  tenants: { canary: true, flags: { share-links: on } }
-  payment-provider: {}
-  payments: {}
-  audit: { canary: true }
+  tenants: { canary: true, settings: *traces, flags: { share-links: on } }
+  payment-provider: { settings: *traces }
+  payments: { settings: *traces }
+  audit: { canary: true, settings: *traces }
   markets: {}
   trading: {}
   market-data: {}
