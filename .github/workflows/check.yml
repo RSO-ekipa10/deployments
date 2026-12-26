@@ -58,6 +58,9 @@ jobs:
       - name: The automatic stop comes when it should
         run: bash tests/stop-later.sh
 
+      - name: A function that does not work makes room for the one before
+        run: bash tests/function.sh
+
       - name: This week for the schemas
         id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
