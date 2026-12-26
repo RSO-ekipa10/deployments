@@ -64,6 +64,17 @@ fi
 # Secret start again by themselves.
 if [[ -n "$before" && "$service" != database ]]; then
   kubectl rollout restart deployment --namespace "$namespace" --selector "app.kubernetes.io/instance=$service"
+  # kubectl cannot restart a Rollout, but its annotation can: it makes a new version of the service, so the new values are
+  # tried as well before they get users.
+  definition=$(kubectl get crd rollouts.argoproj.io --ignore-not-found --output name)
+  if [[ -n "$definition" ]]; then
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    restart=$(jq -nc --arg now "$now" '{spec: {template: {metadata: {annotations: {"kubectl.kubernetes.io/restartedAt": $now}}}}}')
+    rollouts=$(kubectl get rollouts.argoproj.io --namespace "$namespace" --selector "app.kubernetes.io/instance=$service" --output name)
+    for rollout in $rollouts; do
+      kubectl patch "$rollout" --namespace "$namespace" --type merge --patch "$restart"
+    done
+  fi
 elif [[ -n "$before" ]]; then
   # The server keeps running; its setup job hands the new passwords to the roles, and it runs with every sync. Without
   # Argo CD, or without the application, there is no job yet. Asked one after the other, and not inside [[ ]], so that a

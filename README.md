@@ -85,7 +85,7 @@ Run workflow*:
 |---|---|
 | `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more and waits until all have passed. Four hours later it goes off again |
 | `off` | waits for the end of an update of the cluster, makes one backup of all databases, then stops. The disks with the data stay |
-| `secrets` | sets the Secrets again after an organization secret has changed, restarts only the services whose values did, and waits until they answer |
+| `secrets` | sets the Secrets again after an organization secret has changed, restarts only the services whose values did, and waits until they answer. With blue/green the new values are tried first, like a new version |
 | `status` | says whether it runs |
 
 It goes off by itself, in two ways. Four hours after every `on`: the job `stop-later` waits in the environment of that name
