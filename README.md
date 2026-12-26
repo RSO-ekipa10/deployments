@@ -59,13 +59,15 @@ Run workflow*:
 
 | Action | What happens |
 |---|---|
-| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more and waits until all have passed |
+| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more and waits until all have passed. Four hours later it goes off again |
 | `off` | waits for the end of an update of the cluster, makes one backup of all databases, then stops. The disks with the data stay |
 | `secrets` | sets the Secrets again after an organization secret has changed, restarts only the services whose values did, and waits until they answer |
 | `status` | says whether it runs |
 
-Every night it goes off by itself: at 22:17 UTC, and twice more in case GitHub has skipped a run. With the repository
-variable `KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) it stays on through that day and goes off in the night after it.
+It goes off by itself, in two ways. Four hours after every `on`: the job `stop-later` waits in the environment of that name
+(made by Terraform in `infrastructure`), so the run of `on` stays yellow that long. A second `on` meanwhile starts the four
+hours anew. And every night at 22:17 UTC, and twice more in case GitHub has skipped a run; these runs may come hours late.
+With the repository variable `KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) neither stops it on or before that day.
 GitHub stops scheduled runs in a repository where nothing has happened for 60 days, so before a longer break look at the
 cluster once more. After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.
 

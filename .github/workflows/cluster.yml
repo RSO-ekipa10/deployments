@@ -1,5 +1,5 @@
 # The switch of the cluster. A node costs money while it runs, and nobody uses the application at night (ADR-070).
-#   on        start it, bring Secrets and Argo CD up to date, wait until every service answers
+#   on        start it, bring Secrets and Argo CD up to date, wait until every service answers; off again after four hours
 #   off       back up the databases, stop it; the disks stay
 #   secrets   only the Secrets, after an organization secret has changed
 #   status    say what it is doing
@@ -25,12 +25,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  # On and off never overlap: the second one waits for the first. Only one can wait, and a newer one takes its place, so
-  # "status" stays out of it.
-  group: ${{ inputs.action == 'status' && format('status-{0}', github.run_id) || 'cluster' }}
-  cancel-in-progress: false
-
 defaults:
   run:
     shell: bash
@@ -46,6 +40,11 @@ jobs:
   cluster:
     runs-on: ubuntu-24.04
     timeout-minutes: 100
+    concurrency:
+      # On and off never overlap: the second one waits for the first. Only one can wait, and a newer one takes its place, so
+      # "status" stays out of it. Not for the whole run: "stop-later" waits for hours and would hold back every "off".
+      group: ${{ inputs.action == 'status' && format('status-{0}', github.run_id) || 'cluster' }}
+      cancel-in-progress: false
     environment: production
     permissions:
       contents: read
@@ -212,3 +211,26 @@ jobs:
           echo "Off; the disks stay. Backup before it: ${BACKUP:-skipped}." >> "$GITHUB_STEP_SUMMARY"
           [[ "$BEFORE" == Stopped || "$BACKUP" == success ]] \
             || { echo "::error::the cluster is off, but without a backup before it (${BACKUP:-skipped})"; exit 1; }
+
+  stop-later:
+    # The nightly schedule comes hours late at times. This one is on time: the environment (Terraform, repository
+    # infrastructure) holds the job back for four hours, which takes no runner.
+    needs: cluster
+    # Also when the start has failed halfway: the nodes may run all the same.
+    if: ${{ !cancelled() && inputs.action == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: stop-later
+    permissions:
+      contents: read
+      actions: write # starts the run "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Off again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_RUNNING_UNTIL: ${{ vars.KEEP_RUNNING_UNTIL }}
+        run: bash scripts/stop-later.sh
