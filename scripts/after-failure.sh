@@ -17,6 +17,24 @@ get() {
   echo "The cluster gives no answer about $1, so nothing is taken back." | say >&2
   return 1
 }
+# With blue/green the sync only says that its time was over. Why the version got no users stands in the Rollout, and in
+# what the test before the switch has printed.
+before_the_switch() {
+  local rollouts runs versions namespace job
+  # Neither kind is there when no service is updated blue/green.
+  rollouts=$(kubectl get rollouts.argoproj.io --all-namespaces --selector "app.kubernetes.io/instance=$1" --output json 2> /dev/null) || return 0
+  runs=$(kubectl get analysisruns.argoproj.io --all-namespaces --output json 2> /dev/null) || return 0
+  jq -r '.items[] | select(.status.phase != "Healthy") | "- Rollout/\(.metadata.name): \(.status.message)"' <<< "$rollouts" | cut -c1-600
+  versions=$(jq -c '[.items[] | "\(.metadata.namespace) \(.status.currentPodHash)"]' <<< "$rollouts")
+  while read -r namespace job; do
+    echo '```'
+    kubectl logs "job/$job" --namespace "$namespace" --tail=20 2>&1 | cut -c1-300
+    echo '```'
+  done < <(jq -r --argjson versions "$versions" '.items[]
+    | select("\(.metadata.namespace) \(.metadata.labels["rollouts-pod-template-hash"])" | IN($versions[]))
+    | .status.metricResults[]? | select(.phase == "Failed" or .phase == "Error")
+    | .measurements[-1].metadata // empty | "\(.["job-namespace"]) \(.["job-name"])"' <<< "$runs")
+}
 # The versions whose sync has passed, the smoke test included, the newest last. Argo CD keeps ten.
 passed='.status.history[]? | if .sources then (.sources[] | select(.ref) | .targetRevision) else .source.targetRevision end'
 
@@ -27,6 +45,8 @@ for failed in "$@"; do
   jq -r '.status | (.operationState.message // empty),
     (.operationState.syncResult.resources[]? | select(.status == "SyncFailed" or .hookPhase == "Failed") | "- \(.kind)/\(.name): \(.message)"),
     (.conditions[]? | select(.type | endswith("Error")) | "- \(.message)")' <<< "$application" | cut -c1-600 | say
+  # Only an explanation: without it the version is taken back all the same.
+  before_the_switch "$name" | say || true
   # The values of these two are in the repository gateway and come with its version.
   service=$name
   case $name in traefik | cert-manager) service=gateway ;; esac

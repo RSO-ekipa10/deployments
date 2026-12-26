@@ -40,8 +40,10 @@ A service whose chart makes a `Rollout` and not a `Deployment` is updated blue/g
 1. The new version starts beside the old one, behind the Service `<service>-preview`. Nobody is sent there.
 2. The controller runs the smoke test of the chart against that Service.
 3. It passes: the Service `<service>` moves to the new version in one step. It fails, or the Pods are not ready within four
-   minutes: nothing moves, the Rollout is "Degraded", the sync of Argo CD fails, and `rollout` takes the version back in Git.
-4. The old version runs on for five minutes, so going back within that time is a switch and no start.
+   minutes: nothing moves, the Rollout is "Degraded", the sync of Argo CD fails, and `rollout` shows what the test has
+   printed and takes the version back in Git.
+4. The old version runs on for a while, five minutes for `web` and one for a service with a database. Going back within that
+   time is a switch and no start.
 
 ```bash
 kubectl get rollout,analysisrun -n prod         # the state, and what the test before the switch said
