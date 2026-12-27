@@ -6,7 +6,6 @@ repositories: https://github.com/RSO-ekipa10
 publicName: chance-ekipa10
 
 # Where the services send their traces: Tempo in the repository observability. While it is away they work on and drop them.
-# markets, trading, market-data and market-maker need a rule in their NetworkPolicy before they can send any.
 traces: &traces { "tracing.endpoint": http://tempo.monitoring:4318 }
 
 # A service runs once versions/<service>.yaml exists; its pipeline writes that file. Deleting the file removes the
@@ -32,10 +31,10 @@ services:
   payment-provider: { settings: *traces }
   payments: { canary: true, settings: *traces }
   audit: { canary: true, settings: *traces }
-  markets: {}
-  trading: {}
-  market-data: {}
-  market-maker: {}
+  markets: { settings: *traces }
+  trading: { settings: *traces }
+  market-data: { settings: *traces }
+  market-maker: { settings: *traces }
   gateway: { namespace: gateway }
   # The address of the audit export, which Terraform makes (envs/prod/functions.tf in infrastructure); without it the page
   # offers no export.
