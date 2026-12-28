@@ -98,7 +98,13 @@ jobs:
 
       - name: Argo CD itself
         if: steps.state.outputs.state == 'Running' && steps.changed.outputs.argocd == 'true'
-        run: bash argocd/install.sh
+        run: |
+          # Several changes may have waited for the end of the same start. Only the newest settings go in, by their own run.
+          if git fetch --quiet origin main && ! git diff --quiet HEAD FETCH_HEAD -- argocd; then
+            echo "argocd: newer settings have come in, their own run follows them" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            bash argocd/install.sh
+          fi
 
       - name: Wait for the smoke tests
         id: await

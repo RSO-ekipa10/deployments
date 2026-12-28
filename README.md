@@ -152,8 +152,8 @@ Also needed: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and the variable `AZURE_
 - **People** change things through a pull request whose `check` has passed.
 - **This repository alone** can log in to Azure, from `main`, in the environment `production`. In Azure it may read, start
   and stop the cluster and bring code to the function app, nothing else, but the access it reads makes it administrator inside the cluster, the Secrets included. The
-  service repositories have no login. Their key of the release App can change any file here, though, so whoever can merge
-  into one of them is trusted with the cluster too.
+  service repositories have no login. Their key of the release App can change any file here, though, so whoever can push
+  a branch to one of them is trusted with the cluster too.
 - **A service** may install nothing cluster-wide and only in its namespaces (`apps/templates/projects.yaml`), whatever its
   chart says. Monitoring and the third-party parts are in a project of their own.
 
