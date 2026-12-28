@@ -18,7 +18,7 @@ esac
 EOF
 chmod +x "$work/bin/gh"
 
-# try <stops or leaves> <what> <minutes since the newest start, "never" or "down"> [<KEEP_RUNNING_UNTIL>]
+# try <stops or leaves> <what> <minutes since the newest start, "never" or "down"> [<KEEP_RUNNING_UNTIL> [<how that start ended>]]
 try() {
   local result=stops code=0
   rm -f "$work/runs.json"
@@ -27,9 +27,9 @@ try() {
     down) ;;
     never) echo '{"workflow_runs": []}' > "$work/runs.json" ;;
     # A stop and a status are newer than the start, and an older start is there too.
-    *) jq -n --arg at "$(date -u -d "$3 minutes ago" +%FT%TZ)" --arg now "$(date -u +%FT%TZ)" '{workflow_runs: [
+    *) jq -n --arg at "$(date -u -d "$3 minutes ago" +%FT%TZ)" --arg now "$(date -u +%FT%TZ)" --arg end "${5:-success}" '{workflow_runs: [
         {display_title: "Cluster status", run_started_at: $now}, {display_title: "Cluster off", run_started_at: $now},
-        {display_title: "Cluster on", run_started_at: $at}, {display_title: "Cluster on", run_started_at: "2026-12-25T08:00:00Z"}]}' \
+        {display_title: "Cluster on", run_started_at: $at, conclusion: $end}, {display_title: "Cluster on", run_started_at: "2026-12-25T08:00:00Z"}]}' \
         > "$work/runs.json" ;;
   esac
   PATH="$work/bin:$PATH" FAKE=$work GITHUB_REPOSITORY=org/deployments GITHUB_OUTPUT=$work/github-output KEEP_RUNNING_UNTIL=${4:-} \
@@ -47,6 +47,7 @@ evening=$(date -d "12 hours ago" +%F)
 try stops "a cluster started yesterday, whose own stop did not come" 1500
 try leaves "a cluster started this morning, when the run comes late" 9
 try leaves "one just before its own stop" 235
+try stops "a start that somebody cancelled halfway, which left no stop behind" 40 "" cancelled
 try stops "one just after it" 245
 try stops "a cluster nobody ever started" never
 try stops "while GitHub does not answer" down

@@ -25,7 +25,8 @@ There are no secrets here. The repository is public, like the charts it points t
    `canary: true` goes through a [canary](#an-update-begins-with-a-canary) before that.
 4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
    tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after seven minutes at the latest; a newer
-   version waits for that end.
+   version waits for that end. The database and the broker keep a broken Pod until it is ready, so `rollout` deletes that Pod
+   once the version before has come in; the disk stays.
 
 While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in, and `cluster`
 takes back the ones that fail. It cannot tell a broken version from one whose neighbour is broken, so with several at once
@@ -59,13 +60,15 @@ service has two versions running, which both work through events and jobs. A rol
 
 The export of the audit log runs on Azure Functions, so Argo CD does not know it. `functions/audit-export.yaml` names the
 commit of the repository `audit-export`; a pull request moves it to a newer one. After the merge the workflow `function`
-builds that commit, deploys it to the app `chance-audit-export` and asks it from outside: without a token the function has
-to refuse, and the page of the application has to be allowed to call it. When that fails, the commit of the last green run
-is deployed again and the run ends red; then put the line back too.
+builds that commit in a job without any login, since npm runs the code of many packages there. A second job, which runs
+none of them, deploys the package to the app `chance-audit-export` and asks it from outside: without a token the function
+has to refuse, and the page of the application has to be allowed to call it. When that fails, the commit of the last green
+run is deployed again and the run ends red; then put the line back too.
 
 None of this needs the cluster. While that is off the function answers as well, but has no log to export. The app itself,
 its rights and its capacity come from Terraform (`envs/prod/functions.tf` in `infrastructure`), which has to be applied
-before the first run. From a laptop: `APPLICATION=https://<public host> bash scripts/function.sh <commit>`.
+before the first run. From a laptop: `bash scripts/function-build.sh packages <commit>`, then
+`APPLICATION=https://<public host> bash scripts/function.sh packages <commit>`.
 
 ## Switching a function off
 
@@ -94,14 +97,14 @@ Run workflow*:
 
 | Action | What happens |
 |---|---|
-| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more and waits until all have passed. Four hours later it goes off again |
+| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more, waits until all have passed and asks the public address. Four hours later it goes off again |
 | `off` | waits for the end of an update of the cluster, makes one backup of all databases, then stops. The disks with the data stay |
 | `secrets` | sets the Secrets again after an organization secret has changed, restarts only the services whose values did, and waits until they answer |
 | `status` | says whether it runs |
 
 It goes off by itself, in two ways. Four hours after every `on`: the job `stop-later` waits in the environment of that name
 (made by Terraform in `infrastructure`), so the run of `on` stays yellow that long. A second `on` meanwhile starts the four
-hours anew. And every night at 22:17 UTC, and twice more in case GitHub has skipped a run. These runs come hours late, the
+hours anew. Whoever cancels the run of `on` cancels its stop as well, and only the next night stops the cluster. And every night at 22:17 UTC, and twice more in case GitHub has skipped a run. These runs come hours late, the
 last one in the middle of the morning, so they leave a cluster alone that was started in the last four hours and has a stop
 of its own.
 With the repository variable `KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) neither stops it on or before that day.
@@ -187,7 +190,8 @@ kubectl port-forward service/argocd-server -n argocd 8443:443
 ```
 
 Argo CD's page is then at <https://localhost:8443>, user `admin`; the password is in the Secret
-`argocd-initial-admin-secret`. It has no public address.
+`argocd-initial-admin-secret`. It has no public address, and a NetworkPolicy keeps every Pod of the cluster away from it:
+whoever gets in there can install anything. A port-forward ends inside the Pod, so it passes.
 
 ## Changing something
 
@@ -207,6 +211,9 @@ the Kubernetes schemas. The same from a laptop: `bash scripts/render.sh /tmp/ren
 
 Settings that are there for a reason seen in practice:
 
+- The Pod security level of the namespaces (`apps/templates/namespaces.yaml`): in `prod`, `gateway` and `cert-manager`
+  Kubernetes refuses a Pod that may be root, gains rights or sees the machine. A chart that forgets one of these settings
+  fails its sync. `monitoring` is open, since Fluent Bit reads the logs from the machine's disk.
 - `ServerSideApply`: the definitions of the Gateway API are too large for the annotation that a client-side apply writes.
 - The health rule for disks: a disk is made when a Pod first mounts it. The one for the backups is mounted at night, and
   Argo CD would wait for it before it runs the job that makes the services' logins.

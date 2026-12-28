@@ -151,7 +151,8 @@ jobs:
           code=0
           bash scripts/await.sh 1500 --start || code=$?
           if ((code == 0)); then
-            echo "On, and every service answers after $((SECONDS / 60)) more minutes: https://$PUBLIC_HOST" >> "$GITHUB_STEP_SUMMARY"
+            echo "On, and every service answers after $((SECONDS / 60)) more minutes." >> "$GITHUB_STEP_SUMMARY"
+            bash scripts/public.sh "$PUBLIC_HOST" | tee -a "$GITHUB_STEP_SUMMARY"
           elif [[ -s "$AWAIT_FAILED" ]]; then
             echo "failed=$(tr '\n' ' ' < "$AWAIT_FAILED")" >> "$GITHUB_OUTPUT"
           fi

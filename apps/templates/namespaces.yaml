@@ -1,9 +1,18 @@
-{{- range list "prod" "gateway" "monitoring" "cert-manager" }}
+{{- /*
+The Pod security level of each namespace: Kubernetes itself refuses a Pod that wants to be root, add rights or see the
+machine, whatever a chart or somebody with a stolen token asks for. Every Pod of ours keeps to "restricted" already. Not in
+monitoring: Fluent Bit reads the logs from the machine's disk.
+*/ -}}
+{{- range $name, $level := dict "prod" "restricted" "gateway" "restricted" "monitoring" "privileged" "cert-manager" "restricted" }}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: {{ . }}
+  name: {{ $name }}
+  labels:
+    pod-security.kubernetes.io/enforce: {{ $level }}
+    # The rules of this version, so that an upgrade of the cluster does not change them.
+    pod-security.kubernetes.io/enforce-version: v1.35
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
     # A namespace takes everything in it along, the disks included.

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tries scripts/function.sh with an Azure that is only a file: a good version stays, a broken one makes room for the one before.
+# Tries scripts/function-build.sh and scripts/function.sh with an Azure that is only a file: a good version stays, a broken
+# one makes room for the one before.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,6 +38,7 @@ cat "$FAKE/runs" >> "$FAKE/deployed"
 EOF
 cat > "$work/bin/npm" << 'EOF'
 #!/usr/bin/env bash
+echo "npm $1" >> "$FAKE/npm"
 [[ "$1" != run || "$(cat behaves)" != unbuilt ]]
 EOF
 cat > "$work/bin/curl" << 'EOF'
@@ -63,9 +65,16 @@ chmod +x "$work/bin/"*
 try() {
   local what=$1 code=$2 deployed=$3 words=$4 got=0 did
   shift 4
-  rm -f "$work/runs" "$work/deployed" "$work/summary"
-  PATH="$work/bin:$PATH" FAKE=$work SOURCE=$work/source APPLICATION=https://page.example FUNCTION_PATIENCE=0 FUNCTION_PAUSE=0 \
-    GITHUB_STEP_SUMMARY=$work/summary bash "$root/scripts/function.sh" "$@" > "$work/output" 2>&1 || got=$?
+  rm -rf "$work/runs" "$work/deployed" "$work/summary" "$work/packages"
+  # As in the workflow: what is deployed is only what the first script has packed.
+  PATH="$work/bin:$PATH" FAKE=$work SOURCE=$work/source bash "$root/scripts/function-build.sh" "$work/packages" "$@" \
+    > "$work/output" 2>&1 || got=$?
+  if ((got == 0)); then
+    rm -f "$work/npm"
+    PATH="$work/bin:$PATH" FAKE=$work APPLICATION=https://page.example FUNCTION_PATIENCE=0 FUNCTION_PAUSE=0 \
+      GITHUB_STEP_SUMMARY=$work/summary bash "$root/scripts/function.sh" "$work/packages" "$@" >> "$work/output" 2>&1 || got=$?
+    if [[ -e "$work/npm" ]]; then echo "::error::npm ran beside the login"; failed=1; fi
+  fi
   did=$({ cat "$work/deployed" 2> /dev/null || true; } | tr '\n' ' ')
   if [[ "$got" == "$code" && "${did% }" == "$deployed" ]] && grep -q "$words" "$work/output"; then
     echo "ok  $what"
@@ -87,6 +96,18 @@ try "the one before does not work either" 1 "stranger silent" "does not either" 
 try "missing headers are only a warning" 0 "quiet" "cannot read X-Export-Truncated" "$quiet" "$good"
 try "nothing is deployed when the build fails" 1 "" "could not be built" "$unbuilt" "$good"
 try "one that Azure does not take" 1 "good" "did not take the package" "$refused" "$good"
+try "a version before that cannot be built any more is no way back" 1 "silent" "no package of ${unbuilt:0:7}" "$silent" "$unbuilt"
+try "nor does it stop a good one" 0 "good" "runs ${good:0:7}" "$good" "$unbuilt"
 try "a branch is no commit" 64 "" "not a full commit" main
+
+# The packages of npm must never run in a job that can log in to Azure.
+login=$(sed -n '/^  deploy:/,$p' "$root/.github/workflows/function.yml")
+rest=$(sed '/^  deploy:/,$d' "$root/.github/workflows/function.yml")
+if grep -qE '^ *(environment: |id-token: |uses: azure/|.*secrets\.)' <<< "$rest" || grep -qE 'npm|setup-node|function-build' <<< "$login"; then
+  echo "::error::the workflow function builds where it is logged in"
+  failed=1
+else
+  echo "ok  the build has no login, the login no build"
+fi
 
 exit "$failed"
