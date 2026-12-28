@@ -20,13 +20,14 @@ esac
 EOF
 chmod +x "$work/bin/gh"
 
-# try <stops, leaves or refuses> <what> <minutes since the start> <id of the newest start> [<KEEP_RUNNING_UNTIL>]
+# try <stops, leaves or refuses> <what> <minutes since the start> <id of the newest start> [<KEEP_RUNNING_UNTIL> [<how it ended>]]
 try() {
   local result code=0
   rm -f "$work/stopped"
   # A status and a stop are newer than the start, as they often are.
-  jq -n --argjson newest "$4" '{workflow_runs: [{id: 902, display_title: "Cluster status"}, {id: 901, display_title: "Cluster off"},
-    {id: $newest, display_title: "Cluster on"}, {id: 7, display_title: "Cluster on"}]}' > "$work/runs.json"
+  jq -n --argjson newest "$4" --arg end "${6:-}" '{workflow_runs: [{id: 902, display_title: "Cluster status"},
+    {id: 901, display_title: "Cluster off"}, {id: $newest, display_title: "Cluster on", conclusion: (if $end == "" then null else $end end)},
+    {id: 100, display_title: "Cluster on", conclusion: null}, {id: 7, display_title: "Cluster on", conclusion: "success"}]}' > "$work/runs.json"
   jq -n --arg at "$(date -u -d "$3 minutes ago" +%FT%TZ)" '{run_started_at: $at}' > "$work/run.json"
   PATH="$work/bin:$PATH" FAKE=$work GITHUB_REPOSITORY=org/deployments GITHUB_RUN_ID=100 KEEP_RUNNING_UNTIL=${5:-} \
     GITHUB_STEP_SUMMARY=/dev/null bash "$root/scripts/stop-later.sh" > "$work/output" 2>&1 || code=$?
@@ -41,6 +42,8 @@ try() {
 }
 try stops "four hours after the start" 246 100
 try leaves "a start that has a newer one after it" 246 200
+try stops "a newer start that somebody has cancelled, its stop as well" 246 200 "" cancelled
+try leaves "a newer start that has failed, with its stop still to come" 246 200 "" failure
 try refuses "right after the start, when the environment has no timer" 6 100
 try leaves "a day the cluster is to run through" 246 100 "$(date +%F)"
 try stops "the day after that" 246 100 "$(date -d yesterday +%F)"

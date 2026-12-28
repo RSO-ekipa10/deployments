@@ -19,9 +19,9 @@ elif [[ -n "${KEEP_RUNNING_UNTIL:-}" ]]; then
 fi
 
 # GitHub starts the last run of a night in the middle of the morning, when somebody may be at work again. Whoever started
-# the cluster in the last four hours has a stop of their own (scripts/stop-later.sh).
+# the cluster in the last four hours has a stop of their own (scripts/stop-later.sh), unless they cancelled the run.
 started=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cluster.yml/runs?event=workflow_dispatch&per_page=100" \
-  --jq '[.workflow_runs[] | select(.display_title == "Cluster on") | .run_started_at] | max // empty') \
+  --jq '[.workflow_runs[] | select(.display_title == "Cluster on" and .conclusion != "cancelled") | .run_started_at] | max // empty') \
   || { echo "::warning::GitHub does not say when the cluster was started last"; started=""; }
 if [[ -n "$started" ]]; then
   minutes=$((($(date +%s) - $(date -d "$started" +%s)) / 60))

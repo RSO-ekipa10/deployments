@@ -14,11 +14,12 @@ if [[ "${KEEP_RUNNING_UNTIL:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && ! "$today" > 
   exit 0
 fi
 
-# A start by a second person, or after a stop in between, has a timer of its own.
+# A start by a second person, or after a stop in between, has a timer of its own. One that was cancelled has none: its job
+# stop-later went with it.
 newest=$(gh api "$runs/workflows/cluster.yml/runs?event=workflow_dispatch&per_page=100" \
-  --jq '[.workflow_runs[] | select(.display_title == "Cluster on") | .id] | max // empty')
-if [[ "$newest" != "$GITHUB_RUN_ID" ]]; then
-  say "Run ${newest:-unknown} has started the cluster since. It has a stop of its own."
+  --jq '[.workflow_runs[] | select(.display_title == "Cluster on" and .conclusion != "cancelled") | .id] | max // empty')
+if ((${newest:-0} > GITHUB_RUN_ID)); then
+  say "Run $newest has started the cluster since. It has a stop of its own."
   exit 0
 fi
 
