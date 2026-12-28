@@ -101,7 +101,9 @@ Run workflow*:
 
 It goes off by itself, in two ways. Four hours after every `on`: the job `stop-later` waits in the environment of that name
 (made by Terraform in `infrastructure`), so the run of `on` stays yellow that long. A second `on` meanwhile starts the four
-hours anew. And every night at 22:17 UTC, and twice more in case GitHub has skipped a run; these runs may come hours late.
+hours anew. And every night at 22:17 UTC, and twice more in case GitHub has skipped a run. These runs come hours late, the
+last one in the middle of the morning, so they leave a cluster alone that was started in the last four hours and has a stop
+of its own.
 With the repository variable `KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) neither stops it on or before that day.
 GitHub stops scheduled runs in a repository where nothing has happened for 60 days, so before a longer break look at the
 cluster once more. After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.

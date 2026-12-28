@@ -58,6 +58,9 @@ jobs:
       - name: The automatic stop comes when it should
         run: bash tests/stop-later.sh
 
+      - name: The nightly stop spares whoever works
+        run: bash tests/not-tonight.sh
+
       - name: A function that does not work makes room for the one before
         run: bash tests/function.sh
 
