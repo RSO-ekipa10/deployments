@@ -24,12 +24,15 @@ printf '%s' "$now"
 EOF
 chmod +x "$work/bin/curl"
 
+mkdir "$work/versions"
+touch "$work/versions/"{gateway,identity,web}.yaml
+
 # try <exit code> <words of the output> <what> <the seconds it may take> <answers, one line for each round>...
 try() {
   local code=$1 words=$2 what=$3 patience=$4 got=0
   shift 4
   printf '%s\n' "$@" > "$work/answers"
-  PATH="$work/bin:$PATH" FAKE=$work PUBLIC_PATIENCE=$patience PUBLIC_PAUSE=0.05 \
+  PATH="$work/bin:$PATH" FAKE=$work VERSIONS=$work/versions PUBLIC_PATIENCE=$patience PUBLIC_PAUSE=0.05 \
     bash "$root/scripts/public.sh" chance.example > "$work/output" 2>&1 || got=$?
   if [[ "$got" == "$code" ]] && grep -qF -- "$words" "$work/output"; then
     echo "ok  $what"
@@ -44,5 +47,7 @@ try 1 "/ answers 404 and not 200" "a gateway without its routes" 0 "404 404 404"
 try 1 "/v1/me answers 200 and not 401" "a gateway that lets everybody in" 0 "200 200 403"
 try 1 "/v1/internal answers 200 and not 403" "internal routes that are open" 0 "200 401 200"
 try 0 "answers from outside" "one that needs a moment" 5 "- - -" "404 404 404" "200 401 403"
+rm "$work/versions/identity.yaml"
+try 0 "identity has no version yet" "a cluster that is still being built" 0 "- - -"
 
 exit "$failed"

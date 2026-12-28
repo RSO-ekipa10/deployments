@@ -2,12 +2,20 @@
 # Asks the public address what a browser would, through DNS, the load balancer, HTTPS and the gateway. The smoke tests run
 # inside the cluster, so they would not see a wrong name or a certificate that has expired.
 #   public.sh <host>
-# Exit code: 0 the page opens, a call without a token is refused and the internal routes are closed; 1 it does not.
+# Exit code: 0 the page opens, a call without a token is refused and the internal routes are closed; 1 it does not. Also 0
+# while a cluster is being built and what answers there has no version yet.
 set -euo pipefail
 
 host=${1:?public.sh <host>}
+versions=${VERSIONS:-$(cd "$(dirname "$0")/.." && pwd)/apps/versions}
 patience=${PUBLIC_PATIENCE:-180} # after a start the load balancer takes a moment, and so does a new certificate
 [[ "$host" =~ ^[a-z0-9.-]+$ ]] || { echo "::error::\"$host\" is no host name" >&2; exit 64; }
+for name in gateway identity web; do
+  if [[ ! -e "$versions/$name.yaml" ]]; then
+    echo "https://$host is not asked: $name has no version yet."
+    exit 0
+  fi
+done
 
 wrong=
 asked() { # <path> <the status it has to have>
