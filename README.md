@@ -96,14 +96,14 @@ Run workflow*:
 
 | Action | What happens |
 |---|---|
-| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more and waits until all have passed. Four hours later it goes off again |
+| `on` | starts the cluster, sets the Secrets, installs or updates Argo CD, runs every smoke test once more, waits until all have passed and asks the public address. Four hours later it goes off again |
 | `off` | waits for the end of an update of the cluster, makes one backup of all databases, then stops. The disks with the data stay |
 | `secrets` | sets the Secrets again after an organization secret has changed, restarts only the services whose values did, and waits until they answer |
 | `status` | says whether it runs |
 
 It goes off by itself, in two ways. Four hours after every `on`: the job `stop-later` waits in the environment of that name
 (made by Terraform in `infrastructure`), so the run of `on` stays yellow that long. A second `on` meanwhile starts the four
-hours anew. And every night at 22:17 UTC, and twice more in case GitHub has skipped a run. These runs come hours late, the
+hours anew. Whoever cancels the run of `on` cancels its stop as well, and only the next night stops the cluster. And every night at 22:17 UTC, and twice more in case GitHub has skipped a run. These runs come hours late, the
 last one in the middle of the morning, so they leave a cluster alone that was started in the last four hours and has a stop
 of its own.
 With the repository variable `KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) neither stops it on or before that day.

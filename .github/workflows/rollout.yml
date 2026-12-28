@@ -106,23 +106,23 @@ jobs:
         env:
           SERVICES: ${{ steps.changed.outputs.services }}
           PLATFORM: ${{ steps.changed.outputs.platform }}
+          PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
           AWAIT_FAILED: ${{ runner.temp }}/failed
         run: |
           unknown=()
+          newer() { # a version of $1 has come in since this commit
+            git fetch --quiet origin main || return 1
+            git diff --quiet HEAD FETCH_HEAD -- "apps/versions/$1.yaml" && return 1
+            echo "$1: a newer version has come in, its own run follows it" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
           # Longer than two tries of Argo CD (argocd/values.yaml): when a broken version is there already, this one waits
           # for the end of its try. All of them are brought in at the same time, so they share the time.
           for name in apps $SERVICES $PLATFORM; do
+            if newer "$name"; then continue; fi # or it was taken back during a start
             left=$((900 - SECONDS))
             code=0
             bash scripts/await.sh "$((left > 60 ? left : 60))" "$name" || code=$?
-            if ((code > 1)); then
-              git fetch --quiet origin main
-              if git diff --quiet HEAD FETCH_HEAD -- "apps/versions/$name.yaml"; then
-                unknown+=("$name")
-              else
-                echo "$name: a newer version has come in, its own run follows it" | tee -a "$GITHUB_STEP_SUMMARY"
-              fi
-            fi
+            if ((code > 1)) && ! newer "$name"; then unknown+=("$name"); fi
           done
           if [[ -s "$AWAIT_FAILED" ]]; then echo "failed=$(tr '\n' ' ' < "$AWAIT_FAILED")" >> "$GITHUB_OUTPUT"; fi
           # Only a version that has failed is taken back, not one that nothing is known about.
@@ -132,6 +132,7 @@ jobs:
           fi
           if [[ ! -s "$AWAIT_FAILED" ]]; then
             echo "In the cluster: ${SERVICES:-no service has changed}" >> "$GITHUB_STEP_SUMMARY"
+            bash scripts/public.sh "$PUBLIC_HOST" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Token to take a version back

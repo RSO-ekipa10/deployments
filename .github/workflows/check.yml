@@ -67,6 +67,9 @@ jobs:
       - name: A release during a start is followed after it
         run: bash tests/steady.sh
 
+      - name: The public address is asked for more than an answer
+        run: bash tests/public.sh
+
       - name: A function that does not work makes room for the one before
         run: bash tests/function.sh
 
