@@ -25,7 +25,8 @@ There are no secrets here. The repository is public, like the charts it points t
    `canary: true` goes through a [canary](#an-update-begins-with-a-canary) before that.
 4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
    tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after seven minutes at the latest; a newer
-   version waits for that end.
+   version waits for that end. The database and the broker keep a broken Pod until it is ready, so `rollout` deletes that Pod
+   once the version before has come in; the disk stays.
 
 While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in, and `cluster`
 takes back the ones that fail. It cannot tell a broken version from one whose neighbour is broken, so with several at once

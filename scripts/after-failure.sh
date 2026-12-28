@@ -55,6 +55,9 @@ for failed in "$@"; do
   if [[ "$service" != "$name" ]]; then application=$(get "$service") || continue; fi
   # The one before in Git may be a failed one too.
   good=$(jq -r --arg failed "$version" "[$passed | select(. != \$failed)] | last // empty" <<< "$application")
-  if bash "$here/take-back.sh" "$service" "$version" "$good" 2>&1 | say; then code=0; fi
+  if bash "$here/take-back.sh" "$service" "$version" "$good" 2>&1 | say; then
+    code=0
+    bash "$here/unblock.sh" "$service" "$(jq -r '.spec.destination.namespace' <<< "$application")" 2>&1 | say || true
+  fi
 done
 exit $code
