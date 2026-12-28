@@ -27,9 +27,9 @@ services:
   broker: { keepsData: true }
   identity: {}
   observability: { namespace: monitoring, keepsData: true, clusterWide: true }
-  tenants: { canary: true, settings: *traces, flags: { share-links: on } }
+  tenants: { canary: true, settings: { <<: *traces, "runtime.LOG_LEVEL": warn }, flags: { share-links: on } }
   payment-provider: { settings: *traces }
-  payments: { canary: true, settings: *traces }
+  payments: { canary: true, settings: { <<: *traces, "runtime.LOG_LEVEL": warn } }
   audit: { canary: true, settings: *traces }
   markets: { settings: *traces }
   trading: { settings: *traces }
