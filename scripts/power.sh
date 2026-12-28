@@ -52,8 +52,16 @@ become() { # the power to reach, the command of "az aks" that leads there
         asked=$((asked + 1)) moved=no rounds=0
         # Not waited for here: following the operation takes a right that the role for start and stop does not have.
         if ! az aks "$2" --resource-group "$RESOURCE_GROUP" --name "$CLUSTER" --no-wait; then
-          [[ "$1 $power" == "Running Running" ]] || exit 1
-          rounds=13
+          if [[ "$1 $power" == "Running Running" ]]; then
+            rounds=13
+          elif ((asked < 3)); then
+            # Refused, or the answer was lost. Either way one try is too few for a stop: the cluster would cost money all night.
+            echo "Azure did not take that; once more in a moment." >&2
+            moved=yes
+            for ((i = 0; i < asked * 3; i++)); do pause; done
+          else
+            exit 1
+          fi
         fi
       fi
     fi

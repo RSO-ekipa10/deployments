@@ -213,7 +213,7 @@ jobs:
     # Also when the start has failed halfway: the nodes may run all the same.
     if: ${{ !cancelled() && inputs.action == 'on' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     environment: stop-later
     permissions:
       contents: read
