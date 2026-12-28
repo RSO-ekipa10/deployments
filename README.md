@@ -59,13 +59,15 @@ service has two versions running, which both work through events and jobs. A rol
 
 The export of the audit log runs on Azure Functions, so Argo CD does not know it. `functions/audit-export.yaml` names the
 commit of the repository `audit-export`; a pull request moves it to a newer one. After the merge the workflow `function`
-builds that commit, deploys it to the app `chance-audit-export` and asks it from outside: without a token the function has
-to refuse, and the page of the application has to be allowed to call it. When that fails, the commit of the last green run
-is deployed again and the run ends red; then put the line back too.
+builds that commit in a job without any login, since npm runs the code of many packages there. A second job, which runs
+none of them, deploys the package to the app `chance-audit-export` and asks it from outside: without a token the function
+has to refuse, and the page of the application has to be allowed to call it. When that fails, the commit of the last green
+run is deployed again and the run ends red; then put the line back too.
 
 None of this needs the cluster. While that is off the function answers as well, but has no log to export. The app itself,
 its rights and its capacity come from Terraform (`envs/prod/functions.tf` in `infrastructure`), which has to be applied
-before the first run. From a laptop: `APPLICATION=https://<public host> bash scripts/function.sh <commit>`.
+before the first run. From a laptop: `bash scripts/function-build.sh packages <commit>`, then
+`APPLICATION=https://<public host> bash scripts/function.sh packages <commit>`.
 
 ## Switching a function off
 

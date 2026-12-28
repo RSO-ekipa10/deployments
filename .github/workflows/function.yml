@@ -21,16 +21,19 @@ defaults:
     shell: bash
 
 jobs:
-  function:
+  build:
+    # Apart from the login: npm runs the code of a few hundred packages here, and the login below can do everything in the
+    # cluster. No environment and no id-token, so there is nothing to take.
     # Without the login that the repository infrastructure makes, there is no app either.
     if: vars.AZURE_CLIENT_ID != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment: production
+    timeout-minutes: 15
     permissions:
       actions: read # which run was green last
       contents: read
-      id-token: write # OIDC login to Azure
+    outputs:
+      commit: ${{ steps.versions.outputs.commit }}
+      before: ${{ steps.versions.outputs.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +60,37 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Build and pack
+        env:
+          COMMIT: ${{ steps.versions.outputs.commit }}
+          BEFORE: ${{ steps.versions.outputs.before }}
+        run: bash scripts/function-build.sh "$RUNNER_TEMP/packages" "$COMMIT" "$BEFORE"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # OIDC login to Azure
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+
       - name: Azure login (OIDC)
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -64,9 +98,9 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Build, deploy, ask
+      - name: Deploy and ask
         env:
-          COMMIT: ${{ steps.versions.outputs.commit }}
-          BEFORE: ${{ steps.versions.outputs.before }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          BEFORE: ${{ needs.build.outputs.before }}
           APPLICATION: https://${{ vars.PUBLIC_HOST }}
-        run: bash scripts/function.sh "$COMMIT" "$BEFORE"
+        run: bash scripts/function.sh "$RUNNER_TEMP/packages" "$COMMIT" "$BEFORE"

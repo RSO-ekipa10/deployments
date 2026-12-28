@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Brings the audit export to Azure Functions: builds and packs a commit of its repository, deploys it and asks it from
-# outside. When it does not answer as it should, the commit before comes back, and this ends red.
-#   function.sh <commit> [<the commit to go back to>]
-# Needs an Azure login, git, node 24, npm, zip and curl. APPLICATION is the address of the page that calls the function.
+# Brings the audit export to Azure Functions: deploys the package of a commit and asks it from outside. When it does not
+# answer as it should, the commit before comes back, and this ends red.
+#   function.sh <folder> <commit> [<the commit to go back to>]
+# The folder has the packages that scripts/function-build.sh has made. Needs an Azure login and curl, and runs nothing out of
+# the packages. APPLICATION is the address of the page that calls the function.
 set -euo pipefail
 
-commit=${1:?function.sh <commit> [<the commit to go back to>]}
-before=${2:-}
-source=${SOURCE:-https://github.com/RSO-ekipa10/audit-export}
+folder=${1:?function.sh <folder> <commit> [<the commit to go back to>]}
+commit=${2:?function.sh <folder> <commit> [<the commit to go back to>]}
+before=${3:-}
 group=${FUNCTION_GROUP:-rso-functions-rg}
 app=${FUNCTION_APP:-chance-audit-export}
 address=https://$app.azurewebsites.net/api/audit-export
@@ -21,17 +22,12 @@ say() { echo "$1" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 for one in "$commit" ${before:+"$before"}; do
   [[ "$one" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::\"$one\" is not a full commit" >&2; exit 64; }
 done
-
-build() { # commit
-  local folder=$work/$1
-  git init --quiet "$folder" && git -C "$folder" fetch --quiet --depth 1 "$source" "$1" && git -C "$folder" checkout --quiet FETCH_HEAD &&
-    (cd "$folder" && npm ci --no-audit --no-fund --loglevel=error && npm run build && bash scripts/package.sh "$work/$1.zip")
-}
+[[ -s "$folder/$commit.zip" ]] || { say "::error::there is no package of ${commit:0:7}. Nothing was deployed."; exit 1; }
 
 deploy() { # commit
   problem="Azure did not take the package"
   # It has its dependencies, so nothing is built over there.
-  az functionapp deployment source config-zip --resource-group "$group" --name "$app" --src "$work/$1.zip" \
+  az functionapp deployment source config-zip --resource-group "$group" --name "$app" --src "$folder/$1.zip" \
     --build-remote false --output none
 }
 
@@ -62,7 +58,6 @@ works() { # tries until patience runs out: the first request starts an instance
   done
 }
 
-build "$commit" || { say "::error::${commit:0:7} could not be built. Nothing was deployed."; exit 1; }
 if deploy "$commit" && works; then
   say "The function runs ${commit:0:7} and refuses a caller without a token: $address"
   # Without these the page cannot tell whether a file was cut.
@@ -77,7 +72,11 @@ if [[ -z "$before" || "$before" == "$commit" ]]; then
   say "There is no version before it to go back to."
   exit 1
 fi
-if build "$before" && deploy "$before" && works; then
+if [[ ! -s "$folder/$before.zip" ]]; then
+  say "::error::There is no package of ${before:0:7} to go back to."
+  exit 1
+fi
+if deploy "$before" && works; then
   say "${before:0:7} runs again. Revert the commit here, or name a newer one."
 else
   say "::error::${before:0:7}, which worked before, does not either: $problem"
