@@ -1,14 +1,14 @@
 # Written by the pipeline of RSO-ekipa10/identity. Reverting the commit brings the version before it back.
-revision: b83bac3be56ca5f6b2793851c2335c508a1df1e8
+revision: 3be658d4dec0dfc007ffca8ef3b01afcbd44a3d4
 parameters:
   - name: image.repository
     value: docker.io/radov2/identity
     forceString: true
   - name: image.tag
-    value: sha-b83bac3be56ca5f6b2793851c2335c508a1df1e8
+    value: sha-3be658d4dec0dfc007ffca8ef3b01afcbd44a3d4
     forceString: true
   - name: image.digest
-    value: sha256:b94c4f532e2028fdffd7eb2cfba99a899ea02c98beca9f46135479d4e11450bd
+    value: sha256:892130034b0e49d713bf86e7afdd801f0194ad3c86ba908aff76e0c07c839d37
     forceString: true
   - name: env.KC_HOSTNAME
     value: https://chance-ekipa10.denmarkeast.cloudapp.azure.com
