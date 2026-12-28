@@ -1,14 +1,14 @@
 # Written by the pipeline of RSO-ekipa10/trading. Reverting the commit brings the version before it back.
-revision: a46dbc670a85445a0bacbcd0bf5f6668443da9b2
+revision: f147c08b9f1a696d75b63b3a9840e307b1bbf12b
 parameters:
   - name: image.repository
     value: docker.io/radov2/trading
     forceString: true
   - name: image.tag
-    value: sha-a46dbc670a85445a0bacbcd0bf5f6668443da9b2
+    value: sha-f147c08b9f1a696d75b63b3a9840e307b1bbf12b
     forceString: true
   - name: image.digest
-    value: sha256:238888c37494202eda84fdc8536a2e188413143bb74960600018be487e4645fb
+    value: sha256:22ed57be956a4fc2663070d858c291a4fbb058cfe4ee9251be97f418575b7428
     forceString: true
   - name: env.AUTH_ISSUER
     value: https://chance-ekipa10.denmarkeast.cloudapp.azure.com/realms/chance
