@@ -61,6 +61,12 @@ jobs:
       - name: The nightly stop spares whoever works
         run: bash tests/not-tonight.sh
 
+      - name: A failed version is taken back, whatever GitHub answers first
+        run: bash tests/take-back.sh
+
+      - name: A release during a start is followed after it
+        run: bash tests/steady.sh
+
       - name: A function that does not work makes room for the one before
         run: bash tests/function.sh
 

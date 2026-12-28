@@ -29,8 +29,12 @@ if [[ $found == no ]]; then
   exit 1
 fi
 
-for attempt in 1 2 3 4 5; do
-  current=$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=main" --jq '.sha + " " + (.content | gsub("\n"; ""))')
+# Every failure is tried again, not only a conflict: a service that is updated with "Recreate" has no Pod left meanwhile. A
+# repeat can do no harm, since the write names the blob it replaces: when the first one got through and only its answer was
+# lost, the next look finds the version back already.
+for attempt in 1 2 3 4 5 6; do
+  if ((attempt > 1)); then sleep $(((attempt - 1) * ${TAKE_BACK_PAUSE:-5})); fi
+  current=$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=main" --jq '.sha + " " + (.content | gsub("\n"; ""))' 2> "$file.err") || continue
   now=$(base64 -d <<< "${current#* }" | revision_in /dev/stdin)
   if [[ "$now" != "$failed" ]]; then
     echo "$service: main is at ${now:0:7} already, nothing to take back"
@@ -41,9 +45,6 @@ for attempt in 1 2 3 4 5; do
     -f "message=Take back $service ${failed:0:7}, ${good:0:7} runs again" -f "content=$(base64 -w 0 "$file")" --jq .commit.html_url 2> "$file.err"; then
     exit 0
   fi
-  # Any other commit at the same moment refuses it too: look again.
-  grep -qE 'HTTP (409|422)' "$file.err" || break
-  sleep $((attempt * 2))
 done
 cat "$file.err" >&2
 echo "::error::could not take $service back: write ${good:0:7} into $path by hand" >&2

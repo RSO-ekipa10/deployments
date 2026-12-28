@@ -27,7 +27,7 @@ jobs:
     # Without the login that the repository infrastructure makes, there is no cluster to follow yet.
     if: vars.AZURE_CLIENT_ID != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75 # a start may have to end first
     environment: production
     permissions:
       actions: read # is "cluster" running
@@ -74,18 +74,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # While everything starts together a good version may be slow, and "cluster" waits for it anyway.
-          switching() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/cluster.yml/runs?status=in_progress" \
-              --jq '[.workflow_runs[] | select(.display_title | test("^Cluster (on|off)"))] | length'
-          }
-          runs=$(switching)
-          if [[ "$runs" == 0 ]]; then
-            # AKS may be updating itself; the version comes in all the same. Meanwhile somebody may press the button.
-            state=$(POWER_MINUTES=15 bash scripts/power.sh settled)
-            runs=$(switching)
-          fi
-          if [[ "$runs" != 0 ]]; then state=Changing; fi
+          # While everything starts together a good version may be slow, so a start or stop ends first.
+          state=$(bash scripts/steady.sh)
           echo "state=$state" >> "$GITHUB_OUTPUT"
           [[ "$state" == Running ]] || echo "The cluster is $state. Its start brings this in." | tee -a "$GITHUB_STEP_SUMMARY"
 
