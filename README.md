@@ -189,7 +189,8 @@ kubectl port-forward service/argocd-server -n argocd 8443:443
 ```
 
 Argo CD's page is then at <https://localhost:8443>, user `admin`; the password is in the Secret
-`argocd-initial-admin-secret`. It has no public address.
+`argocd-initial-admin-secret`. It has no public address, and a NetworkPolicy keeps every Pod of the cluster away from it:
+whoever gets in there can install anything. A port-forward ends inside the Pod, so it passes.
 
 ## Changing something
 
@@ -209,6 +210,9 @@ the Kubernetes schemas. The same from a laptop: `bash scripts/render.sh /tmp/ren
 
 Settings that are there for a reason seen in practice:
 
+- The Pod security level of the namespaces (`apps/templates/namespaces.yaml`): in `prod`, `gateway` and `cert-manager`
+  Kubernetes refuses a Pod that may be root, gains rights or sees the machine. A chart that forgets one of these settings
+  fails its sync. `monitoring` is open, since Fluent Bit reads the logs from the machine's disk.
 - `ServerSideApply`: the definitions of the Gateway API are too large for the annotation that a client-side apply writes.
 - The health rule for disks: a disk is made when a Pod first mounts it. The one for the backups is mounted at night, and
   Argo CD would wait for it before it runs the job that makes the services' logins.

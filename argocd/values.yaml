@@ -2,9 +2,24 @@
 # each part and small requests: the node is small, and while Argo CD is away the services run on, only nothing new
 # arrives.
 
+# Whoever gets into the page or the API can install anything, so no Pod may reach them. The chart's own policy for that part
+# admits everybody and cannot be switched off alone, so each of the others is switched on by itself. A port-forward still
+# works: it ends inside the Pod, where no policy looks.
 global:
   networkPolicy:
-    create: true
+    create: false
+    metricsNamespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: monitoring }
+extraObjects:
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: argocd-server-closed
+      namespace: argocd
+    spec:
+      podSelector:
+        matchLabels: { app.kubernetes.io/name: argocd-server }
+      policyTypes: [Ingress]
 
 configs:
   cm:
@@ -61,11 +76,13 @@ configs:
     controller.sync.timeout.seconds: 420
 
 controller:
+  networkPolicy: { create: true }
   resources:
     requests: { cpu: 50m, memory: 256Mi }
     limits: { memory: 768Mi }
 
 repoServer:
+  networkPolicy: { create: true }
   resources:
     requests: { cpu: 20m, memory: 96Mi }
     limits: { memory: 512Mi }
@@ -77,6 +94,7 @@ server:
     limits: { memory: 256Mi }
 
 redis:
+  networkPolicy: { create: true }
   resources:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
