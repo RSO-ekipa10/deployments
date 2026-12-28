@@ -3,8 +3,9 @@
 # one included, so it never applies the old template by itself; Kubernetes calls this a forced rollback and leaves it to a
 # person. The database is one such Pod, and everything is down until it is back.
 #   unblock.sh <service> <namespace>
-# Called after the version before is on main. Deletes a Pod only when it is not ready and Argo CD has brought the other
-# template in already. The disk stays. Ends when nothing is stuck any more, after five minutes at the latest.
+# Called after the version before is on main, and beside every "rollout", since a person's change and its revert end the same
+# way. Deletes a Pod only when it is not ready and Argo CD has brought the other template in already. The disk stays. Ends
+# when nothing is stuck any more, after five minutes at the latest.
 set -euo pipefail
 
 service=$1 namespace=$2

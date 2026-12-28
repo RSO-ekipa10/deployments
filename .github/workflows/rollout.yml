@@ -46,6 +46,7 @@ jobs:
         run: |
           git cat-file -e "$BEFORE^{commit}" 2> /dev/null || BEFORE=$(git hash-object -t tree /dev/null)
           services=$(git diff --name-only --diff-filter=AM "$BEFORE" "$GITHUB_SHA" -- apps/versions | sed -n 's|.*/\(.*\)\.yaml$|\1|p' | tr '\n' ' ')
+          released=$services
           argocd=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- argocd | head -1)
           # "apps" says nothing about the health of the applications it makes. Its values and templates may change any of
           # them, a version of the gateway the ones that take their values from its repository.
@@ -57,6 +58,7 @@ jobs:
           if [[ " $services " == *" gateway "* ]]; then platform="limits gateway-api cert-manager traefik"; fi
           {
             echo "services=$services"
+            echo "released=$released"
             echo "platform=$platform"
             echo "argocd=${argocd:+true}"
           } >> "$GITHUB_OUTPUT"
@@ -118,6 +120,7 @@ jobs:
         if: steps.state.outputs.state == 'Running'
         env:
           SERVICES: ${{ steps.changed.outputs.services }}
+          RELEASED: ${{ steps.changed.outputs.released }}
           PLATFORM: ${{ steps.changed.outputs.platform }}
           PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
           AWAIT_FAILED: ${{ runner.temp }}/failed
@@ -128,6 +131,12 @@ jobs:
             git diff --quiet HEAD FETCH_HEAD -- "apps/versions/$1.yaml" && return 1
             echo "$1: a newer version has come in, its own run follows it" | tee -a "$GITHUB_STEP_SUMMARY"
           }
+          # A change in apps/values.yaml can break a Pod of a StatefulSet too, and a revert alone does not free it.
+          for name in $SERVICES; do
+            namespace=$(kubectl get application "$name" --namespace argocd --output 'jsonpath={.spec.destination.namespace}') || continue
+            UNBLOCK_SECONDS=880 bash scripts/unblock.sh "$name" "$namespace" &
+          done
+          trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
           # Longer than two tries of Argo CD (argocd/values.yaml): when a broken version is there already, this one waits
           # for the end of its try. All of them are brought in at the same time, so they share the time.
           for name in apps $SERVICES $PLATFORM; do
@@ -146,7 +155,18 @@ jobs:
           fi
           if [[ ! -s "$AWAIT_FAILED" ]]; then
             echo "In the cluster: ${followed[*]:-no service has changed}" >> "$GITHUB_STEP_SUMMARY"
-            bash scripts/public.sh "$PUBLIC_HOST" | tee -a "$GITHUB_STEP_SUMMARY"
+            if ! bash scripts/public.sh "$PUBLIC_HOST" | tee -a "$GITHUB_STEP_SUMMARY"; then
+              # Inside the cluster everything runs, so a new version of one of these three keeps people out.
+              for name in gateway web identity; do
+                if [[ " $RELEASED " == *" $name "* ]]; then echo "$name:$(yq .revision "apps/versions/$name.yaml")"; fi
+              done > "$AWAIT_FAILED"
+              if [[ -s "$AWAIT_FAILED" ]]; then
+                { echo "failed=$(tr '\n' ' ' < "$AWAIT_FAILED")" && echo "outside=yes"; } >> "$GITHUB_OUTPUT"
+              else
+                echo "No release came with this, so nothing is taken back." >> "$GITHUB_STEP_SUMMARY"
+              fi
+              exit 1
+            fi
           fi
 
       - name: Token to take a version back
@@ -163,6 +183,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           FAILED: ${{ steps.await.outputs.failed }}
+          OUTSIDE: ${{ steps.await.outputs.outside }}
         run: |
           read -ra failed <<< "$FAILED"
           bash scripts/after-failure.sh "${failed[@]}" || true

@@ -67,6 +67,9 @@ jobs:
       - name: A failed version is taken back, whatever GitHub answers first
         run: bash tests/take-back.sh
 
+      - name: Only the right version is taken back
+        run: bash tests/after-failure.sh
+
       - name: The database can go back to the version before
         run: bash tests/unblock.sh
 

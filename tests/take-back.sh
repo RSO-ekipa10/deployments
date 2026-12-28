@@ -29,6 +29,8 @@ if [[ -s "$FAKE/answers" ]]; then
 fi
 case $answer in 502 | 409) echo "gh: HTTP $answer" >&2; exit 1 ;; esac
 if [[ "$*" == "api -X PUT "* ]]; then
+  # Without the blob it replaces, a write would go over a newer release; GitHub refuses it.
+  if [[ " $* " != *" sha=blob "* ]]; then echo "gh: HTTP 422" >&2; exit 1; fi
   for field in "$@"; do case $field in content=*) base64 -d <<< "${field#content=}" > "$FAKE/main.yaml" ;; esac; done
   if [[ $answer == lost ]]; then echo "error connecting to api.github.com" >&2; exit 1; fi
   echo https://github.com/org/deployments/commit/1
