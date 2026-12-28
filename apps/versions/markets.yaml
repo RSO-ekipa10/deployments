@@ -1,14 +1,14 @@
 # Written by the pipeline of RSO-ekipa10/markets. Reverting the commit brings the version before it back.
-revision: 9c34a94f54f3926baacbd56362895762ac34e22a
+revision: 034dda9aeca7c1372752f99601295fefc2475add
 parameters:
   - name: image.repository
     value: docker.io/radov2/markets
     forceString: true
   - name: image.tag
-    value: sha-9c34a94f54f3926baacbd56362895762ac34e22a
+    value: sha-034dda9aeca7c1372752f99601295fefc2475add
     forceString: true
   - name: image.digest
-    value: sha256:703672e4490e1ba549c837bc438b1fb3c58e382f98c327f23354d1cad0097bcd
+    value: sha256:1cf91736b36bb7a8741be01fec8242627a53ef976844878081f162c9293caddd
     forceString: true
   - name: env.AUTH_ISSUER
     value: https://chance-ekipa10.denmarkeast.cloudapp.azure.com/realms/chance
