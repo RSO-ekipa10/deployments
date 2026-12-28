@@ -77,7 +77,14 @@ jobs:
           # While everything starts together a good version may be slow, so a start or stop ends first.
           state=$(bash scripts/steady.sh)
           echo "state=$state" >> "$GITHUB_OUTPUT"
-          [[ "$state" == Running ]] || echo "The cluster is $state. Its start brings this in." | tee -a "$GITHUB_STEP_SUMMARY"
+          case $state in
+            Running) ;;
+            Stopped) echo "The cluster is off. Its next start brings this in." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "Neither GitHub nor Azure says whether the cluster is on, so it is not known whether this runs." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+          esac
 
       - name: Kubernetes context
         if: steps.state.outputs.state == 'Running'
@@ -115,7 +122,7 @@ jobs:
           PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
           AWAIT_FAILED: ${{ runner.temp }}/failed
         run: |
-          unknown=()
+          unknown=() followed=()
           newer() { # a version of $1 has come in since this commit
             git fetch --quiet origin main || return 1
             git diff --quiet HEAD FETCH_HEAD -- "apps/versions/$1.yaml" && return 1
@@ -129,6 +136,7 @@ jobs:
             code=0
             bash scripts/await.sh "$((left > 60 ? left : 60))" "$name" || code=$?
             if ((code > 1)) && ! newer "$name"; then unknown+=("$name"); fi
+            if ((code == 0)) && [[ " $SERVICES " == *" $name "* ]]; then followed+=("$name"); fi
           done
           if [[ -s "$AWAIT_FAILED" ]]; then echo "failed=$(tr '\n' ' ' < "$AWAIT_FAILED")" >> "$GITHUB_OUTPUT"; fi
           # Only a version that has failed is taken back, not one that nothing is known about.
@@ -137,7 +145,7 @@ jobs:
             exit 1
           fi
           if [[ ! -s "$AWAIT_FAILED" ]]; then
-            echo "In the cluster: ${SERVICES:-no service has changed}" >> "$GITHUB_STEP_SUMMARY"
+            echo "In the cluster: ${followed[*]:-no service has changed}" >> "$GITHUB_STEP_SUMMARY"
             bash scripts/public.sh "$PUBLIC_HOST" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
