@@ -46,23 +46,41 @@ jobs:
       - name: Render every application
         run: bash scripts/render.sh "$RUNNER_TEMP/rendered"
 
+      - name: The data and the rights stay as they are
+        run: bash tests/apps.sh
+
       - name: Feature flags have an owner and are in time
         run: bash scripts/flags.sh "$RUNNER_TEMP/rendered"
 
       - name: Switching a flag off reaches the service
         run: bash tests/flags.sh
 
-      - name: A service with settings of its own is waited for
+      - name: A version counts only when all of it runs
         run: bash tests/await.sh
 
       - name: The automatic stop comes when it should
         run: bash tests/stop-later.sh
+
+      - name: A failure reaches both of us, once
+        run: bash tests/tell.sh
+
+      - name: A stop is asked for until Azure has done it
+        run: bash tests/power.sh
+
+      - name: A stop knows whether there is a backup
+        run: bash tests/backup.sh
+
+      - name: A new Secret restarts who reads it and shows no value
+        run: bash tests/apply-secret.sh
 
       - name: The nightly stop spares whoever works
         run: bash tests/not-tonight.sh
 
       - name: A failed version is taken back, whatever GitHub answers first
         run: bash tests/take-back.sh
+
+      - name: Only the right version is taken back
+        run: bash tests/after-failure.sh
 
       - name: The database can go back to the version before
         run: bash tests/unblock.sh

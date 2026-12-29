@@ -24,7 +24,7 @@ for _ in $(seq 60); do
       ;;
     *Failed*) break ;;
   esac
-  sleep 5
+  sleep "${BACKUP_PAUSE:-5}"
 done
 prod logs "job/$job" --tail 20 || true
 echo "::error::the backup has not finished" >&2

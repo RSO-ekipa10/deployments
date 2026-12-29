@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Says why versions have failed, and writes the ones before them back (ADR-048).
 #   GH_TOKEN=... after-failure.sh <application>:<version>...
-# The arguments are the lines await.sh writes into AWAIT_FAILED. Needs a checkout with its history, and GITHUB_REPOSITORY.
+# The arguments are the lines await.sh writes into AWAIT_FAILED. OUTSIDE=yes: the versions run in the cluster, but the public
+# address does not answer as it should since they came in. Needs a checkout with its history, and GITHUB_REPOSITORY.
 # Exit code: 0 when a version was taken back, 1 when none was.
 set -euo pipefail
 
@@ -12,7 +13,7 @@ get() {
   local attempt
   for attempt in 1 2 3 4 5; do
     if kubectl get application "$1" --namespace argocd --output json; then return; fi
-    sleep $((attempt * 2))
+    sleep $((attempt * ${AFTER_FAILURE_PAUSE:-2}))
   done
   echo "The cluster gives no answer about $1, so nothing is taken back." | say >&2
   return 1
@@ -48,7 +49,9 @@ for failed in "$@"; do
     echo "No pipeline has released this, so nothing is taken back." | say
     continue
   fi
-  if jq -e --arg version "$version" "[$passed] | index(\$version) != null" <<< "$application" > /dev/null; then
+  if [[ "${OUTSIDE:-}" == yes ]]; then
+    echo "It passed its smoke test in the cluster, and nobody gets in from outside." | say
+  elif jq -e --arg version "$version" "[$passed] | index(\$version) != null" <<< "$application" > /dev/null; then
     echo "Commit ${version:0:7} has worked before. The cause is a neighbour, a parameter or a change in this repository, so nothing is taken back." | say
     continue
   fi

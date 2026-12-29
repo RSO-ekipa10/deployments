@@ -1,4 +1,10 @@
 {{- range $name, $service := .Values.services }}
+{{- /* A misspelled key would do nothing: the function stays on, or the disk goes with the application. */}}
+{{- range $key := keys (default dict $service) | sortAlpha }}
+{{- if not (has $key (list "namespace" "keepsData" "clusterWide" "canary" "settings" "flags")) }}
+{{- fail (printf "%s: there is no setting %s" $name $key) }}
+{{- end }}
+{{- end }}
 {{- with include "apps.version" (dict "root" $ "name" $name) | fromYaml }}
 {{- $parameters := .parameters | default list }}
 {{- range $key, $value := $service.settings }}

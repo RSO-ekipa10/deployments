@@ -213,11 +213,12 @@ jobs:
     # Also when the start has failed halfway: the nodes may run all the same.
     if: ${{ !cancelled() && inputs.action == 'on' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     environment: stop-later
     permissions:
       contents: read
       actions: write # starts the run "off"
+      issues: write # says when it could not
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,3 +229,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           KEEP_RUNNING_UNTIL: ${{ vars.KEEP_RUNNING_UNTIL }}
         run: bash scripts/stop-later.sh
+
+      - name: Open an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/tell.sh "The automatic stop has failed" "The cluster runs on until the night. The action off stops it."
+
+  tell:
+    # "status" and "secrets" are started by somebody who watches them. Not after "stop-later", which waits for hours.
+    needs: cluster
+    if: ${{ failure() && inputs.action != 'status' && inputs.action != 'secrets' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$ACTION" == on ]]; then
+            bash scripts/tell.sh "A start of the cluster has failed" \
+              "The nodes may run all the same, and they cost money. The action status says so, off stops them."
+          else
+            bash scripts/tell.sh "A stop of the cluster has failed" \
+              "It may still run, or it is off without a backup. The summary of the run says which; off can be started again at any time."
+          fi

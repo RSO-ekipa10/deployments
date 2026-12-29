@@ -46,6 +46,7 @@ jobs:
         run: |
           git cat-file -e "$BEFORE^{commit}" 2> /dev/null || BEFORE=$(git hash-object -t tree /dev/null)
           services=$(git diff --name-only --diff-filter=AM "$BEFORE" "$GITHUB_SHA" -- apps/versions | sed -n 's|.*/\(.*\)\.yaml$|\1|p' | tr '\n' ' ')
+          released=$services
           argocd=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- argocd | head -1)
           # "apps" says nothing about the health of the applications it makes. Its values and templates may change any of
           # them, a version of the gateway the ones that take their values from its repository.
@@ -57,6 +58,7 @@ jobs:
           if [[ " $services " == *" gateway "* ]]; then platform="limits gateway-api cert-manager traefik"; fi
           {
             echo "services=$services"
+            echo "released=$released"
             echo "platform=$platform"
             echo "argocd=${argocd:+true}"
           } >> "$GITHUB_OUTPUT"
@@ -77,7 +79,14 @@ jobs:
           # While everything starts together a good version may be slow, so a start or stop ends first.
           state=$(bash scripts/steady.sh)
           echo "state=$state" >> "$GITHUB_OUTPUT"
-          [[ "$state" == Running ]] || echo "The cluster is $state. Its start brings this in." | tee -a "$GITHUB_STEP_SUMMARY"
+          case $state in
+            Running) ;;
+            Stopped) echo "The cluster is off. Its next start brings this in." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "Neither GitHub nor Azure says whether the cluster is on, so it is not known whether this runs." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+          esac
 
       - name: Kubernetes context
         if: steps.state.outputs.state == 'Running'
@@ -111,16 +120,23 @@ jobs:
         if: steps.state.outputs.state == 'Running'
         env:
           SERVICES: ${{ steps.changed.outputs.services }}
+          RELEASED: ${{ steps.changed.outputs.released }}
           PLATFORM: ${{ steps.changed.outputs.platform }}
           PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
           AWAIT_FAILED: ${{ runner.temp }}/failed
         run: |
-          unknown=()
+          unknown=() followed=()
           newer() { # a version of $1 has come in since this commit
             git fetch --quiet origin main || return 1
             git diff --quiet HEAD FETCH_HEAD -- "apps/versions/$1.yaml" && return 1
             echo "$1: a newer version has come in, its own run follows it" | tee -a "$GITHUB_STEP_SUMMARY"
           }
+          # A change in apps/values.yaml can break a Pod of a StatefulSet too, and a revert alone does not free it.
+          for name in $SERVICES; do
+            namespace=$(kubectl get application "$name" --namespace argocd --output 'jsonpath={.spec.destination.namespace}') || continue
+            UNBLOCK_SECONDS=880 bash scripts/unblock.sh "$name" "$namespace" &
+          done
+          trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
           # Longer than two tries of Argo CD (argocd/values.yaml): when a broken version is there already, this one waits
           # for the end of its try. All of them are brought in at the same time, so they share the time.
           for name in apps $SERVICES $PLATFORM; do
@@ -129,6 +145,7 @@ jobs:
             code=0
             bash scripts/await.sh "$((left > 60 ? left : 60))" "$name" || code=$?
             if ((code > 1)) && ! newer "$name"; then unknown+=("$name"); fi
+            if ((code == 0)) && [[ " $SERVICES " == *" $name "* ]]; then followed+=("$name"); fi
           done
           if [[ -s "$AWAIT_FAILED" ]]; then echo "failed=$(tr '\n' ' ' < "$AWAIT_FAILED")" >> "$GITHUB_OUTPUT"; fi
           # Only a version that has failed is taken back, not one that nothing is known about.
@@ -137,8 +154,19 @@ jobs:
             exit 1
           fi
           if [[ ! -s "$AWAIT_FAILED" ]]; then
-            echo "In the cluster: ${SERVICES:-no service has changed}" >> "$GITHUB_STEP_SUMMARY"
-            bash scripts/public.sh "$PUBLIC_HOST" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "In the cluster: ${followed[*]:-no service has changed}" >> "$GITHUB_STEP_SUMMARY"
+            if ! bash scripts/public.sh "$PUBLIC_HOST" | tee -a "$GITHUB_STEP_SUMMARY"; then
+              # Inside the cluster everything runs, so a new version of one of these three keeps people out.
+              for name in gateway web identity; do
+                if [[ " $RELEASED " == *" $name "* ]]; then echo "$name:$(yq .revision "apps/versions/$name.yaml")"; fi
+              done > "$AWAIT_FAILED"
+              if [[ -s "$AWAIT_FAILED" ]]; then
+                { echo "failed=$(tr '\n' ' ' < "$AWAIT_FAILED")" && echo "outside=yes"; } >> "$GITHUB_OUTPUT"
+              else
+                echo "No release came with this, so nothing is taken back." >> "$GITHUB_STEP_SUMMARY"
+              fi
+              exit 1
+            fi
           fi
 
       - name: Token to take a version back
@@ -155,7 +183,28 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           FAILED: ${{ steps.await.outputs.failed }}
+          OUTSIDE: ${{ steps.await.outputs.outside }}
         run: |
           read -ra failed <<< "$FAILED"
           bash scripts/after-failure.sh "${failed[@]}" || true
           exit 1
+
+  tell:
+    needs: rollout
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/tell.sh "A release has failed" \
+            "The summary of the run says what did not start and whether the version before is back."
