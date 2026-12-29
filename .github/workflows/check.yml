@@ -55,7 +55,7 @@ jobs:
       - name: Switching a flag off reaches the service
         run: bash tests/flags.sh
 
-      - name: A service with settings of its own is waited for
+      - name: A version counts only when all of it runs
         run: bash tests/await.sh
 
       - name: The automatic stop comes when it should

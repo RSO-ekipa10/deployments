@@ -5,6 +5,8 @@
 #                                   again until the time is over, since a neighbour may just be slower
 #   await.sh <seconds> --start      the same after a start of the cluster: every smoke test runs once more, also of what has
 #                                   not changed
+#   await.sh <seconds> --look       every application too, but asks Argo CD for nothing: a sync asked for here would hide a
+#                                   failure from a "rollout" that waits for the same version
 # Exit code: 0 all of them run; 1 a version has failed; 2 the time is over; 3 the cluster gives no answer.
 # AWAIT_FAILED=<file> gets a line "<application>:<version>" for each that has failed.
 set -euo pipefail
@@ -12,9 +14,10 @@ set -euo pipefail
 limit=$1
 shift
 root=$(cd "$(dirname "$0")/.." && pwd)
-all=no since=
+all=no look=no since=
 case $1 in
   --all) all=yes ;;
+  --look) all=yes look=yes ;;
   --start) all=yes since=$(date -u +%Y-%m-%dT%H:%M:%SZ) ;;
 esac
 argocd() { kubectl --namespace argocd "$@"; }
@@ -75,7 +78,9 @@ calm=0
 silent=0
 # Argo CD asks Git once a minute; this makes it ask now. It takes the annotation away once it has looked: right after a
 # start of the cluster its "Healthy" is still the one from before the stop.
-argocd annotate application --all argocd.argoproj.io/refresh=normal --overwrite > /dev/null || no_answer
+if [[ $look == no ]]; then
+  argocd annotate application --all argocd.argoproj.io/refresh=normal --overwrite > /dev/null || no_answer
+fi
 while true; do
   # All at once, so one lost request costs one round and not a version.
   if ! applications=$(argocd get application --output json); then
@@ -104,11 +109,13 @@ while true; do
     if [[ "$state" == failed* || "$state" == refused* ]]; then tried[$name]=$version; fi
     if [[ "$state" == ready* || "${tried[$name]:-}" != "$version" ]]; then unset "tried[$name]"; fi
     # Argo CD never tries a version again by itself once its try has failed.
-    if [[ $all == yes && "$state" == failed* ]]; then
+    if [[ $all == yes && $look == no && "$state" == failed* ]]; then
       printf '%4d s  %-16s %s\n' $((SECONDS - started)) "$name" "${state:0:300}"
       state=stale
     fi
-    if [[ "$state" == stale ]]; then
+    if [[ $look == yes && "$state" == stale ]]; then
+      state="waiting no whole sync has brought this version in, so its smoke test has not run"
+    elif [[ "$state" == stale ]]; then
       bash "$root/scripts/sync.sh" "$name" await || echo "$name: asking for a sync did not work, once more in a moment"
       state="waiting asked for one more sync"
     fi
@@ -119,8 +126,11 @@ while true; do
     case $state in
       ready*) ;;
       failed*)
-        report "$name:$version"
-        exit 1
+        waiting=1
+        if [[ $look == no ]]; then
+          report "$name:$version"
+          exit 1
+        fi
         ;;
       *) waiting=1 ;;
     esac

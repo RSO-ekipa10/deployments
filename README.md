@@ -185,7 +185,7 @@ Any other service is removed by deleting its version file.
 ```bash
 az aks get-credentials --resource-group rso-rg --name rso-cluster
 kubectl get applications -n argocd                    # version, synced, healthy
-bash scripts/await.sh 60 --all                        # the same, and why something is not ready
+bash scripts/await.sh 60 --look                       # the same, and why something is not ready; it changes nothing
 kubectl port-forward service/argocd-server -n argocd 8443:443
 ```
 
