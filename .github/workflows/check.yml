@@ -64,6 +64,12 @@ jobs:
       - name: A stop is asked for until Azure has done it
         run: bash tests/power.sh
 
+      - name: A stop knows whether there is a backup
+        run: bash tests/backup.sh
+
+      - name: A new Secret restarts who reads it and shows no value
+        run: bash tests/apply-secret.sh
+
       - name: The nightly stop spares whoever works
         run: bash tests/not-tonight.sh
 
