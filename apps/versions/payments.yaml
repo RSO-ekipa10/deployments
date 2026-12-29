@@ -1,14 +1,14 @@
 # Written by the pipeline of RSO-ekipa10/payments. Reverting the commit brings the version before it back.
-revision: 1ed9d62916de065a75be17a449045f043674d3c0
+revision: 155192c27d9c3cd471c54a9016b348b7e2653dfc
 parameters:
   - name: image.repository
     value: docker.io/radov2/payments
     forceString: true
   - name: image.tag
-    value: sha-1ed9d62916de065a75be17a449045f043674d3c0
+    value: sha-155192c27d9c3cd471c54a9016b348b7e2653dfc
     forceString: true
   - name: image.digest
-    value: sha256:8a1f3d383483ec445e6ba4ea824a7cef862ae78f7114c7ce9c48526128d0e9a0
+    value: sha256:f300a8186377b8038927b620785c7bf64f64a6fb1e023d964f0ec370859a4032
     forceString: true
   - name: env.AUTH_ISSUER
     value: https://chance-ekipa10.denmarkeast.cloudapp.azure.com/realms/chance
