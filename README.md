@@ -21,12 +21,18 @@ There are no secrets here. The repository is public, like the charts it points t
 1. A merge in the repository of a service runs its tests and builds the image once.
 2. Its pipeline writes the commit and the image digest into `apps/versions/<service>.yaml` here ("Release tenants 1a2b3c4").
 3. Argo CD asks Git once a minute. It renders the chart of that commit with those values, applies it, waits until the new
-   Pods are ready and runs the smoke test of the chart. The old Pods serve until the new ones are ready. A service with
-   `canary: true` goes through a [canary](#an-update-begins-with-a-canary) before that.
+   Pods are ready and runs the smoke test of the chart. The old Pods serve until the new ones are ready, except where only one
+   may run at a time: `identity`, `payment-provider`, `market-maker`, `market-data`, `broker` and `database` are away for a
+   moment. A service with `canary: true` goes through a [canary](#an-update-begins-with-a-canary) before that.
 4. The workflow `rollout` waits for the result. When the version fails, it writes the last one that worked back ("Take back
    tenants 1a2b3c4, 5d6e7f8 runs again") and ends red (ADR-048). One try ends after seven minutes at the latest; a newer
-   version waits for that end. The database and the broker keep a broken Pod until it is ready, so `rollout` deletes that Pod
-   once the version before has come in; the disk stays.
+   version waits for that end.
+5. Then `rollout` asks the public address, as a visitor would. When that fails and `gateway`, `web` or `identity` came with this
+   change, it takes these back too, although they run inside the cluster.
+
+A StatefulSet such as the database's keeps a broken Pod until it is ready, and with it every later version, the one before
+included. `rollout` deletes such a Pod as soon as a newer template has come in, after a revert by hand as well; the disk
+stays.
 
 While the cluster is off, steps 1 and 2 are all that happens. At the next start the newest versions come in, and `cluster`
 takes back the ones that fail. It cannot tell a broken version from one whose neighbour is broken, so with several at once
@@ -107,7 +113,8 @@ It goes off by itself, in two ways. Four hours after every `on`: the job `stop-l
 hours anew. Whoever cancels the run of `on` cancels its stop as well, and only the next night stops the cluster. And every night at 22:17 UTC, and twice more in case GitHub has skipped a run. These runs come hours late, the
 last one in the middle of the morning, so they leave a cluster alone that was started in the last four hours and has a stop
 of its own.
-With the repository variable `KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) neither stops it on or before that day.
+With the repository variable `KEEP_RUNNING_UNTIL` (a date, `2027-01-31`) neither stops it before the evening of that day.
+A stop that Azure refuses is asked for again, three times in all.
 GitHub stops scheduled runs in a repository where nothing has happened for 60 days, so before a longer break look at the
 cluster once more. After an `off` Azure wants 15 to 30 minutes before the next `on`; earlier it may refuse.
 
