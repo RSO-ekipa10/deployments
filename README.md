@@ -121,6 +121,10 @@ cluster once more. After an `off` Azure wants 15 to 30 minutes before the next `
 A backup that fails does not keep the cluster running, since the disk with the data stays anyway, but the run ends red.
 It also ends red when Azure does not confirm the stop: then look in the Azure portal, since nodes that still run cost money.
 
+GitHub mails a failed run only to whoever started it, and the clock or the App has no mailbox. So a failed release, start or
+stop opens an issue here that is assigned to both of us (`scripts/tell.sh`). The next failure of the same kind is a comment on
+it, until somebody closes it.
+
 ## Secrets
 
 `cluster` makes a Kubernetes Secret `<service>-env` from each of these organization secrets, lines of `KEY=value`; the

@@ -188,3 +188,23 @@ jobs:
           read -ra failed <<< "$FAILED"
           bash scripts/after-failure.sh "${failed[@]}" || true
           exit 1
+
+  tell:
+    needs: rollout
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/tell.sh "A release has failed" \
+            "The summary of the run says what did not start and whether the version before is back."

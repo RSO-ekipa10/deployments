@@ -61,6 +61,9 @@ jobs:
       - name: The automatic stop comes when it should
         run: bash tests/stop-later.sh
 
+      - name: A failure reaches both of us, once
+        run: bash tests/tell.sh
+
       - name: A stop is asked for until Azure has done it
         run: bash tests/power.sh
 
