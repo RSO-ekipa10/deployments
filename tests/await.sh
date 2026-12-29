@@ -60,7 +60,7 @@ state() {
       | {items: [($healthy | .metadata.name = "apps"), ($healthy | '"$4"')]}' > "$folder/applications.json"
   fi
   PATH="$work/bin:$PATH" FAKE=$folder/applications.json bash "$root/scripts/await.sh" 4 "${5:-audit}" > "$folder/output" 2>&1 || code=$?
-  asked=$(cat "$folder/applications.json.asked" 2> /dev/null | sort -u | paste -sd ' ') || true
+  asked=$(sort -u "$folder/applications.json.asked" 2> /dev/null | paste -sd ' ') || true
   if [[ "$code ${asked:-nothing}" == "$1 $2" ]]; then
     echo "$code  $3"
   else
