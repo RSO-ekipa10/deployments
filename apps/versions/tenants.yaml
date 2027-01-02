@@ -1,14 +1,14 @@
 # Written by the pipeline of RSO-ekipa10/tenants. Reverting the commit brings the version before it back.
-revision: 7fd10438b8337ea5e4fa8a30618386a11e0b3611
+revision: a7d6c57d83f1d505bb116565fd66b0734d1feec7
 parameters:
   - name: image.repository
     value: docker.io/radov2/tenants
     forceString: true
   - name: image.tag
-    value: sha-7fd10438b8337ea5e4fa8a30618386a11e0b3611
+    value: sha-a7d6c57d83f1d505bb116565fd66b0734d1feec7
     forceString: true
   - name: image.digest
-    value: sha256:1aa139bf4d2bcd933754704679470b4f30f02491f1db69bf1f735be7a41fd881
+    value: sha256:de7b30bc653cbb120aeb40654e4065c9b146058941a6af797482174a03a2ab14
     forceString: true
   - name: env.AUTH_ISSUER
     value: https://chance-ekipa10.denmarkeast.cloudapp.azure.com/realms/chance
